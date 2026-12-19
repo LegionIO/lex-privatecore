@@ -36,7 +36,7 @@ module Legion
 
           def check_embedding_similarity(input:, threshold: nil, patterns: nil, **)
             input = input.dup.freeze if input.is_a?(String)
-            effective_patterns = patterns.nil? ? DEFAULT_ADVERSARIAL_PATTERNS : pattern_snapshot(patterns: patterns)
+            effective_patterns = pattern_snapshot(patterns: patterns.nil? ? DEFAULT_ADVERSARIAL_PATTERNS : patterns)
             unless Legion::Extensions::Privatecore::Helpers::PrivateText.eligible?(text: input) && effective_patterns
               return { safe: false, skipped: true, error: :private_text, matched_pattern: nil, details: [] }
             end

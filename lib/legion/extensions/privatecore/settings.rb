@@ -3,8 +3,20 @@
 module Legion
   module Extensions
     module Privatecore
+      # Deployments can lower either limit. A larger value would weaken the
+      # resource bound or let tokens through that the baseline rejects.
+      PRIVATE_TEXT_BYTE_CEILING = 65_536
+      OPAQUE_TOKEN_LENGTH_CEILING = 24
+
       def self.default_settings(**)
-        { embedding_guard: { threshold: 0.85 } }
+        {
+          embedding_guard: { threshold: 0.85 },
+          private_text:    {
+            max_bytes:               PRIVATE_TEXT_BYTE_CEILING,
+            opaque_token_min_length: OPAQUE_TOKEN_LENGTH_CEILING,
+            additional_formats:      []
+          }
+        }
       end
     end
   end

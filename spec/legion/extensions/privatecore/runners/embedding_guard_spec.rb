@@ -73,6 +73,21 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
           expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to include(safe: true)
           expect(Legion::Settings[:extensions][:privatecore][:embedding_guard]).to eq(enabled: true)
         end
+
+        it 'screens input and built-in examples against the live policy before calling a provider' do
+          Legion::Settings.loader.settings[:extensions][:privatecore][:private_text] = { max_bytes: 6 }
+          expect(Legion::LLM).not_to receive(:embed)
+          expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to include(safe: false, error: :private_text)
+          expect(client.check_embedding_similarity(input: 'short')).to include(safe: false, error: :private_text)
+        end
+
+        it 'rescreens cached examples when the configured limit changes' do
+          expect(client.cache_pattern_embeddings(patterns: ['phrase'])).to eq('phrase' => [0.6, 0.8])
+          Legion::Settings.loader.settings[:extensions][:privatecore][:private_text] = { max_bytes: 5 }
+          expect { client.cache_pattern_embeddings(patterns: ['phrase']) }.to raise_error(ArgumentError, 'private_text')
+          expect(client.check_embedding_similarity(input: 'short', patterns: ['phrase'])).to include(safe: false, error: :private_text)
+          expect(Legion::LLM).to have_received(:embed).once
+        end
       end
 
       it 'returns safe: true when input similarity is below threshold' do

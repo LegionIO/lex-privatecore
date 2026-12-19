@@ -48,9 +48,33 @@ eligible = Legion::Extensions::Privatecore::Helpers::PrivateText.eligible?(
 )
 ```
 
-The predicate checks the whole string, with a hard ceiling of 65,536 bytes. It accepts UTF-8 and US-ASCII, checks Unicode compatibility spellings, and rejects common credential, contact and identifier formats. It returns a boolean without submitting text to NER, embedding it, caching matches, or writing it to a log. The configurable redaction APIs retain their existing behavior.
+The predicate checks the whole string and returns a boolean without submitting text to NER, embedding it, caching matches, or writing it to a log. It accepts UTF-8 and US-ASCII, checks Unicode compatibility spellings and concealed controls, and rejects common credential, contact and identifier formats. These protections always apply independently of the redaction APIs.
 
-Pattern checks can miss unfamiliar secrets or reject an ordinary number. Authenticate the speaker and enforce consent, ownership and model routing separately. Use the same checks on prior context and generated work. The embedding guard also rejects detected sensitive text before embedding input or custom patterns.
+Both standalone and hosted callers read `extensions.privatecore.private_text` on every call. For example, this configuration lowers the byte budget, flags shorter mixed-case tokens with digits and adds the built-in URL detector.
+
+```json
+{
+  "extensions": {
+    "privatecore": {
+      "private_text": {
+        "max_bytes": 8192,
+        "opaque_token_min_length": 16,
+        "additional_formats": ["url"]
+      }
+    }
+  }
+}
+```
+
+| Setting | Default | Accepted values |
+| --- | --- | --- |
+| `max_bytes` | 65,536 | Integer from 1 to 65,536. The smaller of this limit and the caller's `max_bytes:` applies before and after Unicode normalization. |
+| `opaque_token_min_length` | 24 | Integer from 3 to 24. Reject ASCII alphanumeric runs of at least this length containing uppercase letters, lowercase letters and digits. |
+| `additional_formats` | `[]` | Array of built-in [format names](lib/legion/extensions/privatecore/helpers/patterns.rb), up to the registry size. Names add detectors to the mandatory set. |
+
+Omitted settings use their defaults. An invalid limit, malformed section or unknown format makes the predicate return `false`. All regular expressions are defined in code.
+
+Pattern checks can miss unfamiliar secrets or reject an ordinary number. Authenticate the speaker and enforce consent, ownership and model routing separately. Use the same checks on prior context and generated work. The embedding guard checks input and every built-in or custom example against the policy before contacting the provider.
 
 The optional embedding guard reads `extensions.privatecore.embedding_guard.threshold` and defaults to 0.85. Move any previous top-level `privatecore.embedding_guard.threshold` value under `extensions`. An explicit `threshold:` argument takes precedence. The guard keeps screened pattern vectors in process and uses digests for its lookup keys.
 

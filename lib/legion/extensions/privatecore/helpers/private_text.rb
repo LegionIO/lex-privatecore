@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/settings'
+require 'legion/extensions/privatecore/settings'
 require 'legion/extensions/privatecore/helpers/patterns'
 
 module Legion
@@ -11,13 +13,11 @@ module Legion
         # text to NER, persists a mapping, or returns a captured value.
         module PrivateText
           extend Legion::Logging::Helper
+          extend Legion::Settings::Helper
 
-          MAX_BYTES = 65_536
-
-          # Keep the established high-specificity formats and add checks for
-          # Unicode digits, contact identifiers and common credential envelopes.
-          FORMATS = %i[ssn ip dob mrn passport iban drivers_license btc_address eth_address itin
-                       aadhaar api_key bearer_token aws_key].freeze
+          # These detectors are mandatory, independent of the redaction policy.
+          REQUIRED_FORMATS = %i[ssn ip dob mrn passport iban drivers_license btc_address eth_address itin
+                                aadhaar api_key bearer_token aws_key].freeze
           CONTROLS = /[\p{Cc}&&[^\t\n\r]]|\r(?!\n)|[\p{Cf}\p{Zl}\p{Zp}\p{Co}\uFFFD]|\p{Default_Ignorable_Code_Point}|\p{M}{24}/
           JOINER = /(?<=\p{Arabic})\u200C(?=\p{Arabic})|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}])\u200D(?=\p{Extended_Pictographic})/
           CONTACT = /[\p{L}\p{N}._%+-]@[\p{L}\p{N}.-]+[.。]\p{L}{2,}/
@@ -58,8 +58,23 @@ module Legion
 
           module_function
 
-          def eligible?(text:, max_bytes: MAX_BYTES, **)
-            return false unless valid_text?(text: text, max_bytes: max_bytes)
+          def eligible?(text:, max_bytes: Legion::Extensions::Privatecore::PRIVATE_TEXT_BYTE_CEILING, **)
+            # Standalone callers can use this helper before host discovery.
+            # Read live settings once and leave partial configurations intact.
+            config = settings
+            return false unless config.is_a?(Hash)
+
+            policy = Legion::Extensions::Privatecore.default_settings[:private_text]
+            if config.key?(:private_text)
+              configured = config[:private_text]
+              return false unless configured.is_a?(Hash)
+
+              policy.merge!(configured)
+            end
+            return false unless valid_limits?(policy: policy, max_bytes: max_bytes)
+
+            limit = [max_bytes, policy[:max_bytes]].min
+            return false unless valid_text?(text: text, max_bytes: limit)
 
             # Inspect joined forms as a whole, including Persian half-spaces
             # and emoji sequences. Other invisible separators are rejected.
@@ -67,29 +82,55 @@ module Legion
             return false if CONTROLS.match?(visible)
 
             normalized = visible.unicode_normalize(:nfkc)
-            return false if normalized.bytesize > MAX_BYTES || !normalized.match?(/[\p{L}\p{N}\p{S}]/)
+            return false if normalized.bytesize > limit || !normalized.match?(/[\p{L}\p{N}\p{S}]/)
             return false if IDENTIFIERS.any? { |pattern| pattern.match?(normalized) }
             return false if CREDENTIALS.any? { |pattern| pattern.match?(normalized) }
+            return false unless formats_clear?(text: normalized, additional: policy[:additional_formats])
 
-            formats = Legion::Extensions::Privatecore::Helpers::Patterns::PATTERNS
-            return false if FORMATS.any? { |type| formats.fetch(type).fetch(:regex).match?(normalized) }
-
-            !opaque_token?(text: normalized)
+            !opaque_token?(text: normalized, min_length: policy[:opaque_token_min_length])
           end
 
+          def valid_limits?(policy:, max_bytes:, **)
+            return false unless max_bytes.is_a?(Integer) && max_bytes.positive?
+
+            bytes = policy[:max_bytes]
+            length = policy[:opaque_token_min_length]
+            bytes.is_a?(Integer) && bytes.between?(1, Legion::Extensions::Privatecore::PRIVATE_TEXT_BYTE_CEILING) &&
+              length.is_a?(Integer) && length.between?(3, Legion::Extensions::Privatecore::OPAQUE_TOKEN_LENGTH_CEILING)
+          end
+          private_class_method :valid_limits?
+
           def valid_text?(text:, max_bytes:, **)
-            return false unless text.is_a?(String) && max_bytes.is_a?(Integer)
-            return false unless text.bytesize.between?(1, [max_bytes, MAX_BYTES].min)
+            return false unless text.is_a?(String) && text.bytesize.between?(1, max_bytes)
             return false unless [Encoding::UTF_8, Encoding::US_ASCII].include?(text.encoding)
 
             text.valid_encoding?
           end
           private_class_method :valid_text?
 
-          def opaque_token?(text:, **)
-            text.scan(/[a-zA-Z0-9]{24,}/).any? do |token|
-              token.match?(/[A-Z]/) && token.match?(/[a-z]/) && token.match?(/[0-9]/)
+          def formats_clear?(text:, additional:, **)
+            formats = Legion::Extensions::Privatecore::Helpers::Patterns::PATTERNS
+            return false unless additional.is_a?(Array) && additional.size <= formats.size
+
+            # Resolve names against the built-in registry. Never compile a
+            # pattern supplied by a caller or a settings file.
+            selected = additional.map do |name|
+              return false unless name.is_a?(String) || name.is_a?(Symbol)
+
+              formats.each_key.find { |key| key == name || key.name == name }
             end
+            return false if selected.include?(nil)
+
+            (REQUIRED_FORMATS | selected).none? { |type| formats.fetch(type).fetch(:regex).match?(text) }
+          end
+          private_class_method :formats_clear?
+
+          def opaque_token?(text:, min_length:, **)
+            text.scan(/[a-zA-Z0-9]{3,}/) do |token|
+              next if token.length < min_length
+              return true if token.match?(/[A-Z]/) && token.match?(/[a-z]/) && token.match?(/[0-9]/)
+            end
+            false
           end
           private_class_method :opaque_token?
         end
