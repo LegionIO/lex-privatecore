@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/privatecore/helpers/patterns'
+require 'legion/extensions/privatecore/helpers/private_text'
 require 'legion/extensions/privatecore/helpers/redactor'
 require 'legion/extensions/privatecore/helpers/ner_client'
 require 'legion/extensions/privatecore/helpers/boundary'
@@ -13,11 +14,15 @@ module Legion
   module Extensions
     module Privatecore
       class Client
-        include Runners::Privatecore
-        include Runners::EmbeddingGuard
+        include Legion::Extensions::Privatecore::Runners::Privatecore
+        include Legion::Extensions::Privatecore::Runners::EmbeddingGuard
 
         def initialize(**)
-          @erasure_engine = Helpers::Erasure.new
+          @erasure_engine = Legion::Extensions::Privatecore::Helpers::Erasure.new
+        end
+
+        def segments(**)
+          [:privatecore]
         end
 
         private

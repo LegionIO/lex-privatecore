@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.2] - 2026-12-18
+
+### Dependencies
+- Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
+
+### Added
+- Provide a bounded local check for credentials, contact and account identifiers, malformed encodings and concealed controls in private model input and derived work. The check returns only a boolean and never calls an external detector.
+
+### Fixed
+- Check immutable snapshots of inputs and custom patterns before embedding. Exclude rejected text from the provider and pattern cache.
+- Read `extensions.privatecore.embedding_guard.threshold` and use the optional LLM helper. Report provider errors without logging submitted text or custom patterns.
+- Preserve configured thresholds in standalone clients and use the canonical default when only other guard settings are configured.
+- Skip embedding when only the optional LLM settings or error classes have loaded. Detect the provider on later calls.
+- Require `legion-crypt` 1.5.13 or newer so its former compatibility layer cannot replace the framework logging helper.
+
 ## [0.2.1] - 2026-05-11
 
 ### Changed

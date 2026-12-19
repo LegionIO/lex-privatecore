@@ -36,6 +36,24 @@ gem 'lex-privatecore'
 
 ## Usage
 
+### Private conversation and model work
+
+Use the in-process predicate before sending a human turn to a configured model and before retaining a generated result.
+
+```ruby
+require 'legion/extensions/privatecore/helpers/private_text'
+
+eligible = Legion::Extensions::Privatecore::Helpers::PrivateText.eligible?(
+  text: '先にリスクを説明してください。', max_bytes: 8192
+)
+```
+
+The predicate checks the whole string, with a hard ceiling of 65,536 bytes. It accepts UTF-8 and US-ASCII, checks Unicode compatibility spellings, and rejects common credential, contact and identifier formats. It returns a boolean without submitting text to NER, embedding it, caching matches, or writing it to a log. The configurable redaction APIs retain their existing behavior.
+
+Pattern checks can miss unfamiliar secrets or reject an ordinary number. Authenticate the speaker and enforce consent, ownership and model routing separately. Use the same checks on prior context and generated work. The embedding guard also rejects detected sensitive text before embedding input or custom patterns.
+
+The optional embedding guard reads `extensions.privatecore.embedding_guard.threshold` and defaults to 0.85. Move any previous top-level `privatecore.embedding_guard.threshold` value under `extensions`. An explicit `threshold:` argument takes precedence. The guard keeps screened pattern vectors in process and uses digests for its lookup keys.
+
 ### Outbound Boundary Enforcement
 
 ```ruby

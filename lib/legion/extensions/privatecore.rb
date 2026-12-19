@@ -2,6 +2,7 @@
 
 require 'legion/extensions/privatecore/version'
 require 'legion/extensions/privatecore/helpers/patterns'
+require 'legion/extensions/privatecore/helpers/private_text'
 require 'legion/extensions/privatecore/helpers/redactor'
 require 'legion/extensions/privatecore/helpers/ner_client'
 require 'legion/extensions/privatecore/helpers/boundary'
