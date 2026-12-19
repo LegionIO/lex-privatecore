@@ -10,8 +10,9 @@ module Legion
           # Do not let a malformed policy disable pruning or empty the audit.
           def self.audit_limit(field:, configured:, **)
             maximum = Legion::Extensions::Privatecore.default_settings[:audit_prune].fetch(field)
-            section = configured[:audit_prune] if configured.is_a?(Hash)
-            value = section[field] if section.is_a?(Hash)
+            return maximum unless configured.is_a?(Hash) && configured[:audit_prune].is_a?(Hash)
+
+            value = configured[:audit_prune][field]
             value.is_a?(Integer) && value.between?(1, maximum) ? value : maximum
           end
 
