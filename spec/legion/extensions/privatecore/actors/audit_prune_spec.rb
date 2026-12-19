@@ -26,6 +26,23 @@ RSpec.describe Legion::Extensions::Privatecore::Actor::AuditPrune do
 
   describe '#time' do
     it { expect(actor.time).to eq 3600 }
+
+    it 'uses the native interval without depending on a retention override' do
+      Legion::Settings.with_overlay(extensions: { privatecore: { audit_prune: { interval_seconds: 75, max_entries: nil } } }) do
+        expect(actor.time).to eq(75)
+      end
+      expect(actor.time).to eq(3600)
+    end
+
+    it 'keeps the default for malformed sections and unsafe timer intervals' do
+      invalid = [nil, false, [], { interval_seconds: 0 }, { interval_seconds: -1 }, { interval_seconds: 3601 },
+                 { interval_seconds: 1.5 }, { interval_seconds: '30' }]
+      invalid.each do |policy|
+        Legion::Settings.with_overlay(extensions: { privatecore: { audit_prune: policy } }) do
+          expect(actor.time).to eq(3600)
+        end
+      end
+    end
   end
 
   describe '#run_now?' do

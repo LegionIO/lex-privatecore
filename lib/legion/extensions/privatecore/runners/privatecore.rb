@@ -1,10 +1,17 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+require 'legion/settings'
+require 'legion/extensions/privatecore/helpers/configuration'
+require 'legion/extensions/privatecore/helpers/erasure'
+
 module Legion
   module Extensions
     module Privatecore
       module Runners
         module Privatecore
+          include Legion::Logging::Helper
+          include Legion::Settings::Helper
           include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                       Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -83,13 +90,9 @@ module Legion
           end
 
           def prune_audit_log(**)
+            cap = Legion::Extensions::Privatecore::Helpers::Configuration.audit_limit(field: :max_entries, configured: settings)
             audit = erasure_engine.audit_log
-            cap = Helpers::Boundary::MAX_AUDIT_LOG_SIZE
-            pruned = 0
-            while audit.size > cap
-              audit.shift
-              pruned += 1
-            end
+            pruned = audit.shift([audit.size - cap, 0].max).size
             log.debug "[privatecore] audit prune: pruned=#{pruned} remaining=#{audit.size}"
             { pruned: pruned, remaining: audit.size }
           end
@@ -97,7 +100,7 @@ module Legion
           private
 
           def erasure_engine
-            @erasure_engine ||= Helpers::Erasure.new
+            @erasure_engine ||= Legion::Extensions::Privatecore::Helpers::Erasure.new
           end
         end
       end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/actors/every'
+require 'legion/extensions/privatecore/helpers/configuration'
 
 module Legion
   module Extensions
@@ -16,7 +17,7 @@ module Legion
           end
 
           def time
-            3600
+            Legion::Extensions::Privatecore::Helpers::Configuration.audit_limit(field: :interval_seconds, configured: settings)
           end
 
           def run_now?

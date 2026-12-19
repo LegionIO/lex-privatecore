@@ -8,11 +8,13 @@
 ### Added
 - Provide a bounded local check for credentials, contact and account identifiers, malformed encodings and concealed controls in private model input and derived work. The check returns only a boolean and never calls an external detector.
 - Read live `extensions.privatecore.private_text` settings for stricter byte limits, shorter opaque-token thresholds and additional built-in detectors. Reject malformed policy values and preserve mandatory checks.
+- Configure the audit interval and retained entry count under `extensions.privatecore.audit_prune`. Defaults remain one hour and 1,000 entries.
 
 ### Fixed
 - Check immutable snapshots of inputs and built-in or custom patterns before embedding. Recheck cached examples against the current policy and exclude rejected text from the provider and pattern cache.
 - Read `extensions.privatecore.embedding_guard.threshold` and use the optional LLM helper. Report provider errors without logging submitted text or custom patterns.
 - Preserve configured thresholds in standalone clients and use the canonical default when only other guard settings are configured.
+- Reject malformed, non-finite or out-of-range similarity thresholds before contacting the provider. Accept zero and one as valid thresholds.
 - Skip embedding when only the optional LLM settings or error classes have loaded. Detect the provider on later calls.
 - Require `legion-crypt` 1.5.13 or newer so its former compatibility layer cannot replace the framework logging helper.
 

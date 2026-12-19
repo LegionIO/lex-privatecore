@@ -56,6 +56,13 @@ Both standalone and hosted callers read `extensions.privatecore.private_text` on
 {
   "extensions": {
     "privatecore": {
+      "audit_prune": {
+        "interval_seconds": 1800,
+        "max_entries": 500
+      },
+      "embedding_guard": {
+        "threshold": 0.85
+      },
       "private_text": {
         "max_bytes": 8192,
         "opaque_token_min_length": 16,
@@ -76,7 +83,7 @@ Omitted settings use their defaults. An invalid limit, malformed section or unkn
 
 Pattern checks can miss unfamiliar secrets or reject an ordinary number. Authenticate the speaker and enforce consent, ownership and model routing separately. Use the same checks on prior context and generated work. The embedding guard checks input and every built-in or custom example against the policy before contacting the provider.
 
-The optional embedding guard reads `extensions.privatecore.embedding_guard.threshold` and defaults to 0.85. Move any previous top-level `privatecore.embedding_guard.threshold` value under `extensions`. An explicit `threshold:` argument takes precedence. The guard keeps screened pattern vectors in process and uses digests for its lookup keys.
+The optional embedding guard reads `extensions.privatecore.embedding_guard.threshold` and defaults to 0.85. Move any previous top-level `privatecore.embedding_guard.threshold` value under `extensions`. An explicit `threshold:` argument takes precedence. The effective threshold must be a finite real number from 0 to 1, inclusive. An invalid threshold returns `safe: false` and `error: :invalid_threshold` before a provider request. The guard keeps screened pattern vectors in process and uses digests for its lookup keys.
 
 ### Outbound Boundary Enforcement
 
@@ -131,7 +138,9 @@ Legion::Extensions::Privatecore::Runners::Privatecore.erasure_audit
 
 | Actor | Interval | What It Does |
 |-------|----------|--------------|
-| `AuditPrune` | Every 3600s | Prunes the erasure audit log to `MAX_AUDIT_LOG_SIZE` (1000), keeping the most recent entries |
+| `AuditPrune` | Every 3,600 seconds by default | Keeps the newest 1,000 entries by default in the hosted runner's erasure audit log |
+
+Configure `extensions.privatecore.audit_prune.interval_seconds` from 1 to 3,600 and `max_entries` from 1 to 1,000. Both require integers. Omitted or invalid values use their respective defaults. The host reads the interval when it starts the actor. Each prune reads the current retention limit. Standalone clients have independent logs and can call `client.prune_audit_log` directly.
 
 ## Development
 

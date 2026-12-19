@@ -3,7 +3,7 @@
 require 'digest/sha2'
 require 'faraday'
 require 'legion/settings'
-require 'legion/extensions/privatecore/settings'
+require 'legion/extensions/privatecore/helpers/configuration'
 require 'legion/extensions/privatecore/helpers/private_text'
 require 'legion/extensions/privatecore/helpers/similarity'
 
@@ -41,14 +41,14 @@ module Legion
               return { safe: false, skipped: true, error: :private_text, matched_pattern: nil, details: [] }
             end
 
+            effective_threshold = Legion::Extensions::Privatecore::Helpers::Configuration.embedding_threshold(configured: settings, override: threshold)
+            return { success: false, safe: false, skipped: true, error: :invalid_threshold, matched_pattern: nil, details: [] } unless effective_threshold
+
             unless embedding_available?
               log.debug '[privatecore] embedding guard: embedding provider unavailable, skipping'
               return { safe: true, max_similarity: 0.0, matched_pattern: nil, details: [], skipped: true }
             end
 
-            # Standalone clients do not run the host's extension boot phase.
-            configuration = Legion::Extensions::Privatecore.default_settings[:embedding_guard].merge(settings[:embedding_guard].to_h)
-            effective_threshold = threshold.nil? ? configuration[:threshold] : threshold
             input_vec = embed(text: input)
             if input_vec.nil?
               log.warn '[privatecore] embedding guard: failed to embed input'
@@ -59,7 +59,7 @@ module Legion
             details      = compute_similarities(input_vec, effective_patterns, pattern_vecs)
             max_entry    = details.max_by { |d| d[:similarity] }
             max_sim      = max_entry ? max_entry[:similarity] : 0.0
-            matched      = max_sim >= effective_threshold ? max_entry[:pattern] : nil
+            matched      = max_entry[:pattern] if max_entry && max_sim >= effective_threshold
             safe         = matched.nil?
 
             log.debug "[privatecore] embedding guard: max_similarity=#{max_sim.round(4)} threshold=#{effective_threshold} safe=#{safe}"

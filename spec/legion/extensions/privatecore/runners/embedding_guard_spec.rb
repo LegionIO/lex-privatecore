@@ -70,8 +70,40 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
         end
 
         it 'keeps the default on partial configuration without writing it back', guard_settings: { enabled: true } do
+          expect(Legion::Extensions::Privatecore.default_settings[:embedding_guard][:threshold]).to eq(0.85)
           expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to include(safe: true)
           expect(Legion::Settings[:extensions][:privatecore][:embedding_guard]).to eq(enabled: true)
+        end
+
+        it 'honors both finite endpoints and refreshes the configured value on each call' do
+          [0, 1].each do |threshold|
+            Legion::Settings.with_overlay(extensions: { privatecore: { embedding_guard: { threshold: threshold } } }) do
+              result = client.check_embedding_similarity(input: 'question', patterns: ['phrase'])
+              expect(result[:safe]).to eq(threshold == 1)
+            end
+          end
+          expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to include(safe: false)
+          expect(client.check_embedding_similarity(input: 'question', threshold: 0, patterns: [])).to include(matched_pattern: nil)
+        end
+
+        it 'rejects malformed settings and invalid explicit thresholds before requesting any embedding' do
+          invalid = { success: false, safe: false, skipped: true, error: :invalid_threshold }
+          expect(client).not_to receive(:require).with('legion/llm/helper')
+          expect(Legion::LLM).not_to receive(:embed)
+          values = [-0.1, 1.1, '0.5', false, Float::NAN, Float::INFINITY, Complex(0.1, 0.2)]
+          values.each do |value|
+            expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'], threshold: value)).to include(invalid)
+          end
+          sections = [nil, false, [], { threshold: nil }] + values.map { |value| { threshold: value } }
+          sections.each do |section|
+            Legion::Settings.with_overlay(extensions: { privatecore: { embedding_guard: section } }) do
+              expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to include(invalid)
+            end
+          end
+        end
+
+        it 'uses a valid explicit threshold in place of a malformed configured value', guard_settings: { threshold: 'bad' } do
+          expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'], threshold: 0.7)).to include(safe: true)
         end
 
         it 'screens input and built-in examples against the live policy before calling a provider' do

@@ -10,6 +10,7 @@ module Legion
 
       def self.default_settings(**)
         {
+          audit_prune:     { interval_seconds: 3600, max_entries: 1000 },
           embedding_guard: { threshold: 0.85 },
           private_text:    {
             max_bytes:               PRIVATE_TEXT_BYTE_CEILING,

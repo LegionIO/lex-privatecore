@@ -13,8 +13,7 @@ module Legion
             /ignore .+ directive/i
           ].freeze
 
-          REDACTION_MARKER    = '[REDACTED]'
-          MAX_AUDIT_LOG_SIZE  = 1000
+          REDACTION_MARKER = '[REDACTED]'
 
           DEFAULT_ENABLED    = %i[email phone ssn ip].freeze
           DEFAULT_MODE       = :redact
