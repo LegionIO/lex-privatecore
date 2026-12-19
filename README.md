@@ -83,7 +83,7 @@ Omitted settings use their defaults. An invalid limit, malformed section or unkn
 
 Pattern checks can miss unfamiliar secrets or reject an ordinary number. Authenticate the speaker and enforce consent, ownership and model routing separately. Use the same checks on prior context and generated work. The embedding guard checks input and every built-in or custom example against the policy before contacting the provider.
 
-The optional embedding guard reads `extensions.privatecore.embedding_guard.threshold` and defaults to 0.85. Move any previous top-level `privatecore.embedding_guard.threshold` value under `extensions`. An explicit `threshold:` argument takes precedence. The effective threshold must be a finite real number from 0 to 1, inclusive. An invalid threshold returns `safe: false` and `error: :invalid_threshold` before a provider request. The guard keeps screened pattern vectors in process and uses digests for its lookup keys.
+The optional embedding guard reads `extensions.privatecore.embedding_guard.threshold` and defaults to 0.85. Move any previous top-level `privatecore.embedding_guard.threshold` value under `extensions`. An explicit `threshold:` argument takes precedence. The effective threshold must be a finite real number from 0 to 1, inclusive. An invalid threshold returns `safe: false` and `error: :invalid_threshold` before a provider request. The guard reads the `:vector` from a `Legion::LLM` result and also accepts a numeric array. It keeps only screened pattern vectors in process and uses digests for its lookup keys.
 
 ### Outbound Boundary Enforcement
 

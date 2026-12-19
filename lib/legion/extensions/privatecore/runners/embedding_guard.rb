@@ -113,7 +113,11 @@ module Legion
               require 'legion/llm/helper'
               Object.new.extend(Legion::LLM::Helper)
             end
-            @embedding_provider.llm_embed(text)
+            # Legion::LLM returns a vector with provider metadata. Older clients
+            # can return the numeric array directly. Cache only the vector.
+            result = @embedding_provider.llm_embed(text)
+            vector = result.is_a?(Hash) ? result[:vector] : result
+            vector if vector.is_a?(Array)
           rescue IOError, SystemCallError, Faraday::Error, Legion::LLM::LLMError => e
             # Provider errors can retain response bodies and credentials in
             # instance variables and causes even after changing their message.

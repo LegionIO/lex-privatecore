@@ -14,6 +14,7 @@
 - Check immutable snapshots of inputs and built-in or custom patterns before embedding. Recheck cached examples against the current policy and exclude rejected text from the provider and pattern cache.
 - Read `extensions.privatecore.embedding_guard.threshold` and use the optional LLM helper. Report provider errors without logging submitted text or custom patterns.
 - Preserve configured thresholds in standalone clients and use the canonical default when only other guard settings are configured.
+- Apply the similarity threshold to `Legion::LLM` vector results as well as numeric arrays. Keep provider metadata out of the pattern cache.
 - Reject malformed, non-finite or out-of-range similarity thresholds before contacting the provider. Accept zero and one as valid thresholds.
 - Skip embedding when only the optional LLM settings or error classes have loaded. Detect the provider on later calls.
 - Require `legion-crypt` 1.5.13 or newer so its former compatibility layer cannot replace the framework logging helper.

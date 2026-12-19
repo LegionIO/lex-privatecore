@@ -62,6 +62,23 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
           allow(Legion::LLM).to receive(:embed).with('phrase').and_return([0.6, 0.8])
         end
 
+        it 'applies the live threshold to Legion::LLM results and caches only pattern vectors' do
+          allow(Legion::LLM).to receive(:embed).with('question').and_return(vector: [1.0, 0.0], dimensions: 2, cache_hit: false)
+          expect(Legion::LLM).to receive(:embed).with('phrase').once.and_return(vector: [0.6, 0.8], dimensions: 2, cache_hit: true)
+
+          check = -> { client.check_embedding_similarity(input: 'question', patterns: ['phrase']) }
+          expect(check.call).to include(safe: false, matched_pattern: 'phrase', max_similarity: be_within(0.001).of(0.6))
+          Legion::Settings.with_overlay(extensions: { privatecore: { embedding_guard: { threshold: 0.7 } } }) do
+            expect(check.call).to include(safe: true, matched_pattern: nil)
+          end
+          expect(client.cache_pattern_embeddings(patterns: ['phrase'])).to eq('phrase' => [0.6, 0.8])
+        end
+
+        it 'uses the unavailable embedding result for a response without a vector' do
+          allow(Legion::LLM).to receive(:embed).with('question').and_return(error: :unavailable)
+          expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to include(error: :embed_failed)
+        end
+
         it 'reads the configured threshold before the host registers the extension' do
           expect(client.segments).to eq([:privatecore])
           expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to include(safe: false)
