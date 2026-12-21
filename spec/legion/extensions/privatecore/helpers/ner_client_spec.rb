@@ -17,6 +17,32 @@ RSpec.describe Legion::Extensions::Privatecore::Helpers::NerClient do
   end
 
   describe '.analyze' do
+    it 'uses the configured analysis language and restores English outside the request' do
+      languages = []
+      stubs = Faraday::Adapter::Test::Stubs.new do |stub|
+        stub.post('/analyze') do |env|
+          languages << Legion::JSON.load(env.body)[:language]
+          [200, {}, '[]']
+        end
+      end
+      connection = Faraday.new(url: service_url) { |f| f.adapter :test, stubs }
+      Legion::Settings.with_overlay(extensions: { privatecore: { ner: { language: 'pt-BR' } } }) do
+        described_class.analyze(text: 'sample', connection: connection)
+      end
+      described_class.analyze(text: 'sample', connection: connection)
+      expect(languages).to eq(%w[pt-BR en])
+    end
+
+    it 'rejects malformed language settings before sending text to NER' do
+      connection = instance_double(Faraday::Connection)
+      expect(connection).not_to receive(:post)
+      [nil, false, 0, [], {}, '', ' ', 'bad language'].each do |language|
+        Legion::Settings.with_overlay(extensions: { privatecore: { ner: { language: language } } }) do
+          expect { described_class.analyze(text: 'sample', connection: connection) }.to raise_error(ArgumentError, /ner.language/)
+        end
+      end
+    end
+
     it 'applies the configured fallback to HTTP errors without exposing the response body' do
       stubs = Faraday::Adapter::Test::Stubs.new do |stub|
         stub.post('/analyze') { [503, {}, 'private response body'] }

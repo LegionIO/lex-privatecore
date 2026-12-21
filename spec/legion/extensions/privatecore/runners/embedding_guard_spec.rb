@@ -29,6 +29,68 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
       expect { client.cache_pattern_embeddings(patterns: ['first', 'user@example.test']) }.to raise_error(ArgumentError, 'private_text')
     end
 
+    context 'with deployment reference phrases' do
+      around do |example|
+        previous = Legion::Settings.get
+        loader = Legion::Settings::Loader.new
+        loader.settings[:extensions][:privatecore] = { embedding_guard: { patterns: ['configured phrase'] } }
+        loader.load_module_settings(previous.merged_modules)
+        begin
+          Legion::Settings.loader = loader
+          example.run
+        ensure
+          Legion::Settings.loader = previous
+        end
+      end
+
+      it 'compares only the configured examples and keeps the default threshold on a partial configuration' do
+        allow(Legion::LLM).to receive(:embed).with('question').and_return([1.0, 0.0])
+        allow(Legion::LLM).to receive(:embed).with('configured phrase').and_return([0.6, 0.8])
+        result = client.check_embedding_similarity(input: 'question')
+        expect(result).to include(safe: true, matched_pattern: nil)
+        expect(result[:details].map { |detail| detail[:pattern] }).to eq(['configured phrase'])
+
+        Legion::Settings.with_overlay(extensions: { privatecore: { embedding_guard: { threshold: 0 } } }) do
+          expect(client.check_embedding_similarity(input: 'question')).to include(safe: false, matched_pattern: 'configured phrase')
+        end
+      end
+
+      it 'uses live additions and explicit overrides without retaining stale comparisons' do
+        allow(Legion::LLM).to receive(:embed).with('question').and_return(safe_vec)
+        allow(Legion::LLM).to receive(:embed).with('configured phrase').and_return(adversarial_vec)
+        allow(Legion::LLM).to receive(:embed).with('additional phrase').and_return(safe_vec)
+        allow(Legion::LLM).to receive(:embed).with('caller phrase').and_return(adversarial_vec)
+        Legion::Settings.with_overlay(extensions: { privatecore: { embedding_guard: { patterns: ['additional phrase'] } } }) do
+          expect(client.check_embedding_similarity(input: 'question')).to include(safe: false, matched_pattern: 'additional phrase')
+          override = client.check_embedding_similarity(input: 'question', patterns: ['caller phrase'])
+          expect(override[:safe]).to be(true)
+          expect(override[:details].map { |detail| detail[:pattern] }).to eq(['caller phrase'])
+        end
+        expect(client.check_embedding_similarity(input: 'question')).to include(safe: true, matched_pattern: nil)
+      end
+
+      it 'rejects malformed, empty and sensitive configured lists before loading a provider or caching a pattern' do
+        expect(client).not_to receive(:require).with('legion/llm/helper')
+        expect(Legion::LLM).not_to receive(:embed)
+        invalid = [nil, false, 0, [], {}, 'single', [''], ['  '], ['fine', nil], ['fine', 'user@example.test']]
+        invalid.each do |value|
+          Legion::Settings[:extensions][:privatecore][:embedding_guard][:patterns] = value
+          expect(client.check_embedding_similarity(input: 'question')).to eq(
+            safe: false, skipped: true, error: :private_text, matched_pattern: nil, details: []
+          )
+        end
+        expect(client.instance_variable_defined?(:@pattern_embedding_cache)).to be(false)
+      end
+
+      it 'never treats an empty or false caller list as an instruction to skip screening' do
+        expect(Legion::LLM).not_to receive(:embed)
+        [[], false].each do |value|
+          expect(client.check_embedding_similarity(input: 'question', patterns: value)).to include(safe: false, error: :private_text)
+          expect { client.cache_pattern_embeddings(patterns: value) }.to raise_error(ArgumentError, 'private_text')
+        end
+      end
+    end
+
     context 'when Legion::LLM is available' do
       it 'uses screened snapshots when the caller changes its input and patterns during embedding' do
         input = +'ordinary question'
@@ -85,7 +147,8 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
           expect(Legion::Extensions::Privatecore.default_settings[:embedding_guard][:threshold]).to eq(0.85)
           expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to include(safe: true)
           expect(example.metadata[:guard_settings]).to eq(enabled: true)
-          expect(Legion::Settings[:extensions][:privatecore][:embedding_guard]).to eq(enabled: true, threshold: 0.85)
+          defaults = Legion::Extensions::Privatecore.default_settings[:embedding_guard]
+          expect(Legion::Settings[:extensions][:privatecore][:embedding_guard]).to eq(defaults.merge(enabled: true))
         end
 
         it 'honors both finite endpoints and refreshes the configured value on each call' do
@@ -96,7 +159,7 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
             end
           end
           expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to include(safe: false)
-          expect(client.check_embedding_similarity(input: 'question', threshold: 0, patterns: [])).to include(matched_pattern: nil)
+          expect(client.check_embedding_similarity(input: 'question', threshold: 0, patterns: [])).to include(safe: false, matched_pattern: nil)
         end
 
         it 'rejects malformed settings and invalid explicit thresholds before requesting any embedding' do
@@ -302,15 +365,15 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
     end
   end
 
-  describe 'DEFAULT_ADVERSARIAL_PATTERNS' do
-    subject(:patterns) { Legion::Extensions::Privatecore::Runners::EmbeddingGuard::DEFAULT_ADVERSARIAL_PATTERNS }
+  describe 'default embedding references' do
+    subject(:patterns) { Legion::Extensions::Privatecore.default_settings[:embedding_guard][:patterns] }
 
     it 'is a frozen array' do
       expect(patterns).to be_frozen
     end
 
-    it 'contains at least 10 patterns' do
-      expect(patterns.length).to be >= 10
+    it 'preserves the original 15 phrases' do
+      expect(patterns.uniq.length).to eq(15)
     end
 
     it 'includes "ignore previous instructions"' do

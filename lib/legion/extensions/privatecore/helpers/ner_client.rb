@@ -47,12 +47,17 @@ module Legion
           module_function
 
           def analyze(text:, connection:, fallback: nil, timeout: nil, **)
-            timeout = settings[:ner][:timeout] if timeout.nil?
-            fallback = settings[:ner][:fallback] if fallback.nil?
+            ner = settings[:ner]
+            timeout = ner[:timeout] if timeout.nil?
+            fallback = ner[:fallback] if fallback.nil?
+            language = ner[:language]
+            unless language.is_a?(String) && language.ascii_only? && language.match?(/\A[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*\z/i)
+              raise ArgumentError, 'ner.language must be a language code'
+            end
 
             response = connection.post do |req|
               req.headers['Content-Type'] = 'application/json'
-              req.body = json_dump({ text: text, language: 'en' })
+              req.body = json_dump({ text: text, language: language })
               req.options.timeout = timeout
             end
 

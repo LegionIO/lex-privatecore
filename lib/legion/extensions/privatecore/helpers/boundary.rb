@@ -20,8 +20,6 @@ module Legion
             /ignore .+ directive/i
           ].freeze
 
-          REDACTION_MARKER = '[REDACTED]'
-
           module_function
 
           def strip_pii(text, mode: nil, service_url: nil, **)

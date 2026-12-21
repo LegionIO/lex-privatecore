@@ -67,7 +67,7 @@ Both standalone and hosted callers read `extensions.privatecore.private_text` on
         "validation": {}
       },
       "redaction": { "mode": "redact", "cache_mappings": false, "cache_ttl": 3600 },
-      "ner": { "enabled": false, "service_url": null, "allow_http": false, "timeout": 5, "fallback": "transparent" },
+      "ner": { "enabled": false, "service_url": null, "allow_http": false, "timeout": 5, "fallback": "transparent", "language": "en" },
       "audit_prune": {
         "interval_seconds": 1800,
         "max_entries": 500
@@ -95,13 +95,19 @@ Omitted settings use their defaults. An invalid limit, malformed section or unkn
 
 Pattern checks can miss unfamiliar secrets or reject an ordinary number. Authenticate the speaker and enforce consent, ownership and model routing separately. Use the same checks on prior context and generated work. The embedding guard checks input and every built-in or custom example against the policy before contacting the provider.
 
-The optional embedding guard reads `extensions.privatecore.embedding_guard.threshold` and defaults to 0.85. Move any previous top-level `privatecore.embedding_guard.threshold` value under `extensions`. An explicit `threshold:` argument takes precedence. The effective threshold must be a finite real number from 0 to 1, inclusive. An invalid threshold returns `safe: false` and `error: :invalid_threshold` before a provider request. The guard reads the `:vector` from a `Legion::LLM` result and also accepts a numeric array. It keeps only screened pattern vectors in process and uses digests for its lookup keys.
+### Embedding guard
+
+`extensions.privatecore.embedding_guard.patterns` defaults to [15 reference phrases](lib/legion/extensions/privatecore/settings.rb). Provide a nonempty array of strings in the startup configuration to replace the list. Request overlays add phrases. A `patterns:` array passed to `check_embedding_similarity` replaces the list for that call. All phrases must pass the same local checks as the input. A null, false, empty or malformed effective list or a rejected phrase returns `safe: false` and `error: :private_text` before any provider request or cache write.
+
+`extensions.privatecore.embedding_guard.threshold` defaults to 0.85. An explicit `threshold:` argument takes precedence. The effective threshold must be a finite real number from 0 to 1, inclusive. An invalid threshold returns `safe: false` and `error: :invalid_threshold` before a provider request. The guard reads the `:vector` from a `Legion::LLM` result and also accepts a numeric array. It keeps only screened pattern vectors in process and uses digests for its lookup keys.
 
 ### Outbound Boundary Enforcement
 
 `patterns.enabled` selects built-in detectors. Use `patterns.validation` to request checksum validation for individual supported detectors. Redaction modes are `redact`, `placeholder`, `mask` and `synthetic`. Reversible mappings contain original text. Keep `redaction.cache_mappings` disabled unless the deployment permits caching them. The TTL is in seconds.
 
 NER sends text to the configured service only when enabled or when the caller supplies a service URL. Use HTTPS. Plain HTTP additionally requires `ner.allow_http: true`. On service failure, `transparent` retains regex detections with a fallback indicator, `silent` keeps regex detections and `strict` raises a service error.
+
+Set `extensions.privatecore.ner.language` to a language code supported by the service. It defaults to `en`. Use a two- or three-letter code such as `es`, optionally with a region such as `pt-BR`. Malformed codes raise `ArgumentError` before PrivateCore sends the text.
 
 ```ruby
 require 'legion/extensions/privatecore'

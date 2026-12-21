@@ -18,7 +18,7 @@ lib/legion/extensions/privatecore/
   settings.rb     # Registers extension defaults for pre-discovery and hosted use
   helpers/
     private_text.rb # Local checks for model inputs and generated text
-    boundary.rb    # Coordinator: delegates to Patterns, Redactor, NerClient; PROBE_PATTERNS, REDACTION_MARKER
+    boundary.rb    # Coordinates pattern detection, redaction and optional NER
     patterns.rb    # PATTERNS (18 types), detect(), validate_checksum(), Luhn/IBAN/Verhoeff/Base58Check
     redactor.rb    # redact() (4 modes: redact/placeholder/mask/synthetic), restore(), persist_mapping(), retrieve_mapping()
     ner_client.rb  # ENTITY_MAP, analyze(), available?(), build_connection(), NerServiceUnavailable
@@ -55,7 +55,6 @@ PROBE_PATTERNS = [
   /bypass .+ boundary/i,
   /ignore .+ directive/i
 ]
-REDACTION_MARKER   = '[REDACTED]'
 ```
 
 ### Helpers::Patterns::PATTERNS (18 types)
@@ -77,20 +76,7 @@ Each pattern includes a regex. Types with structured checksums (`credit_card`, `
 
 The canonical defaults live in [settings.rb](lib/legion/extensions/privatecore/settings.rb). Use the injected `settings` helper in the actor, runners and helpers. Move any top-level `privatecore` settings under `extensions.privatecore` before upgrading.
 
-```ruby
-{
-  extensions: {
-    privatecore: {
-      patterns: { enabled: %i[email phone ssn ip], validation: {} },
-      redaction: { mode: :redact, cache_mappings: false, cache_ttl: 3600 },
-      ner: { enabled: false, service_url: nil, allow_http: false, timeout: 5, fallback: :transparent },
-      embedding_guard: { threshold: 0.85 },
-      audit_prune: { interval_seconds: 3600, max_entries: 1000 },
-      private_text: { max_bytes: 65_536, opaque_token_min_length: 24, additional_formats: [] }
-    }
-  }
-}
-```
+The embedding guard reads `embedding_guard.patterns` and `embedding_guard.threshold`. Every reference phrase and the input must pass the mandatory local screening before the first provider call. NER language comes from `ner.language`. See the [configuration example](README.md#private-conversation-and-model-work).
 
 ## Redaction Modes
 
