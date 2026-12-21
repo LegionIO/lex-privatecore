@@ -2,7 +2,12 @@
 
 ## [0.2.2] - 2026-12-18
 
+### Changed
+- Move pattern, redaction, NER and embedding settings from the top-level `privatecore` object to `extensions.privatecore` before upgrading. PrivateCore uses the native settings helper and ignores the old path.
+- Read the audit interval and retention limit independently. Keep standalone and hosted defaults in one place and use the framework cache namespace for reversible mappings.
+
 ### Dependencies
+- Require `legion-settings` 1.4.5 or newer for non-mutating default merges before host registration.
 - Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
 
 ### Added

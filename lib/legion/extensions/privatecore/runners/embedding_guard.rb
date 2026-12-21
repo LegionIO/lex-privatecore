@@ -3,7 +3,8 @@
 require 'digest/sha2'
 require 'faraday'
 require 'legion/settings'
-require 'legion/extensions/privatecore/helpers/configuration'
+require 'legion/settings/deep_merge'
+require 'legion/extensions/privatecore/settings'
 require 'legion/extensions/privatecore/helpers/private_text'
 require 'legion/extensions/privatecore/helpers/similarity'
 
@@ -41,8 +42,16 @@ module Legion
               return { safe: false, skipped: true, error: :private_text, matched_pattern: nil, details: [] }
             end
 
-            effective_threshold = Legion::Extensions::Privatecore::Helpers::Configuration.embedding_threshold(configured: settings, override: threshold)
-            return { success: false, safe: false, skipped: true, error: :invalid_threshold, matched_pattern: nil, details: [] } unless effective_threshold
+            if threshold.nil?
+              configured = settings
+              if configured.is_a?(Hash)
+                policy = Legion::Settings::DeepMerge.merge_defaults(defaults: Legion::Extensions::Privatecore.default_settings, settings: configured)
+                threshold = policy[:embedding_guard][:threshold] if policy[:embedding_guard].is_a?(Hash)
+              end
+            end
+            unless threshold.is_a?(Numeric) && threshold.real? && threshold.finite? && threshold.between?(0, 1)
+              return { success: false, safe: false, skipped: true, error: :invalid_threshold, matched_pattern: nil, details: [] }
+            end
 
             unless embedding_available?
               log.debug '[privatecore] embedding guard: embedding provider unavailable, skipping'
@@ -55,17 +64,7 @@ module Legion
               return { safe: true, max_similarity: 0.0, matched_pattern: nil, details: [], error: :embed_failed }
             end
 
-            pattern_vecs = cache_pattern_embeddings(patterns: effective_patterns)
-            details      = compute_similarities(input_vec, effective_patterns, pattern_vecs)
-            max_entry    = details.max_by { |d| d[:similarity] }
-            max_sim      = max_entry ? max_entry[:similarity] : 0.0
-            matched      = max_entry[:pattern] if max_entry && max_sim >= effective_threshold
-            safe         = matched.nil?
-
-            log.debug "[privatecore] embedding guard: max_similarity=#{max_sim.round(4)} threshold=#{effective_threshold} safe=#{safe}"
-            log.warn '[privatecore] adversarial input detected via embedding' unless safe
-
-            { safe: safe, max_similarity: max_sim, matched_pattern: matched, details: details }
+            similarity_report(input_vec: input_vec, patterns: effective_patterns, threshold: threshold)
           end
 
           def cache_pattern_embeddings(patterns:, **)
@@ -82,6 +81,20 @@ module Legion
           end
 
           private
+
+          def similarity_report(input_vec:, patterns:, threshold:, **)
+            pattern_vecs = cache_pattern_embeddings(patterns: patterns)
+            details      = compute_similarities(input_vec, patterns, pattern_vecs)
+            max_entry    = details.max_by { |d| d[:similarity] }
+            max_sim      = max_entry ? max_entry[:similarity] : 0.0
+            matched      = max_entry[:pattern] if max_entry && max_sim >= threshold
+            safe         = matched.nil?
+
+            log.debug "[privatecore] embedding guard: max_similarity=#{max_sim.round(4)} threshold=#{threshold} safe=#{safe}"
+            log.warn '[privatecore] adversarial input detected via embedding' unless safe
+
+            { safe: safe, max_similarity: max_sim, matched_pattern: matched, details: details }
+          end
 
           # Keep the checked strings stable while a provider call is in flight.
           def pattern_snapshot(patterns:)

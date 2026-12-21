@@ -75,6 +75,15 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::Privatecore do
   describe '#prune_audit_log' do
     let(:audit) { client.erasure_audit[:audit_log] }
 
+    it 'treats partial and malformed policy sections independently of the actor interval' do
+      [nil, false, [], { interval_seconds: 2 }].each do |section|
+        audit.replace(Array.new(1001) { |index| { count: index } })
+        Legion::Settings.with_overlay(extensions: { privatecore: { audit_prune: section } }) do
+          expect(client.prune_audit_log).to eq(pruned: 1, remaining: 1000)
+        end
+      end
+    end
+
     it 'retains the latest 1,000 entries by default and preserves their order' do
       audit.concat(Array.new(1002) { |index| { count: index } })
       expect(client.prune_audit_log).to eq(pruned: 2, remaining: 1000)

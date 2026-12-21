@@ -7,6 +7,21 @@ RSpec.describe Legion::Extensions::Privatecore::Helpers::NerClient do
   let(:service_url) { 'http://presidio:5002/analyze' }
 
   describe '.analyze' do
+    it 'applies standalone timeout and strict fallback settings before host discovery' do
+      stubs = Faraday::Adapter::Test::Stubs.new do |stub|
+        stub.post('/analyze') do |env|
+          expect(env.request.timeout).to eq(7)
+          expect(Legion::JSON.load(env.body)).to eq(text: 'sample', language: 'en')
+          raise Faraday::TimeoutError, 'private response body'
+        end
+      end
+      connection = Faraday.new(url: service_url) { |f| f.adapter :test, stubs }
+      Legion::Settings.with_overlay(extensions: { privatecore: { ner: { timeout: 7, fallback: 'strict' } } }) do
+        expect { described_class.analyze(text: 'sample', connection: connection) }
+          .to raise_error(Legion::Extensions::Privatecore::Helpers::NerClient::NerServiceUnavailable, 'NER service unavailable')
+      end
+    end
+
     it 'parses a successful Presidio response into detections' do
       stubs = Faraday::Adapter::Test::Stubs.new do |stub|
         stub.post('/analyze') do

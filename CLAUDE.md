@@ -1,17 +1,11 @@
 # lex-privatecore
 
-**Level 3 Documentation**
-- **Parent**: `/Users/miverso2/rubymine/legion/extensions-agentic/CLAUDE.md`
-- **Grandparent**: `/Users/miverso2/rubymine/legion/CLAUDE.md`
-
-## Purpose
-
 Privacy boundary enforcement and cryptographic erasure for the LegionIO cognitive architecture. Strips PII from outbound text via regex patterns (18 types) with optional NER service augmentation, detects boundary probe attempts in inbound text, supports reversible redaction (4 modes), and provides selective memory erasure operations with an audit log.
 
 ## Gem Info
 
 - **Gem name**: `lex-privatecore`
-- **Version**: `0.2.0`
+- **Version**: `0.2.2`
 - **Module**: `Legion::Extensions::Privatecore`
 - **Ruby**: `>= 3.4`
 - **License**: MIT
@@ -22,7 +16,7 @@ Privacy boundary enforcement and cryptographic erasure for the LegionIO cognitiv
 lib/legion/extensions/privatecore/
   version.rb
   helpers/
-    boundary.rb    # Coordinator: delegates to Patterns, Redactor, NerClient; PROBE_PATTERNS, REDACTION_MARKER, MAX_AUDIT_LOG_SIZE
+    boundary.rb    # Coordinator: delegates to Patterns, Redactor, NerClient; PROBE_PATTERNS, REDACTION_MARKER
     patterns.rb    # PATTERNS (18 types), detect(), validate_checksum(), Luhn/IBAN/Verhoeff/Base58Check
     redactor.rb    # redact() (4 modes: redact/placeholder/mask/synthetic), restore(), persist_mapping(), retrieve_mapping()
     ner_client.rb  # ENTITY_MAP, analyze(), available?(), build_connection(), NerServiceUnavailable
@@ -60,7 +54,6 @@ PROBE_PATTERNS = [
   /ignore .+ directive/i
 ]
 REDACTION_MARKER   = '[REDACTED]'
-MAX_AUDIT_LOG_SIZE = 1000
 ```
 
 ### Helpers::Patterns::PATTERNS (18 types)
@@ -80,17 +73,19 @@ Each pattern includes a regex. Types with structured checksums (`credit_card`, `
 
 ## Settings Schema
 
+The canonical defaults live in [settings.rb](lib/legion/extensions/privatecore/settings.rb). Use the injected `settings` helper in the actor, runners and helpers. Move any top-level `privatecore` settings under `extensions.privatecore` before upgrading.
+
 ```ruby
 {
-  privatecore: {
-    patterns: {
-      enabled: [:email, :phone, :ssn, :ip],  # only originals on by default
-      available: [...all 18...],
-      validation: { credit_card: :regex, iban: :regex, btc_address: :regex, aadhaar: :regex }
-    },
-    redaction: { mode: :redact, cache_mappings: false, cache_ttl: 3600 },
-    ner: { enabled: false, service_url: nil, timeout: 5, fallback: :transparent },
-    embedding_guard: { threshold: 0.85 }
+  extensions: {
+    privatecore: {
+      patterns: { enabled: %i[email phone ssn ip], validation: {} },
+      redaction: { mode: :redact, cache_mappings: false, cache_ttl: 3600 },
+      ner: { enabled: false, service_url: nil, allow_http: false, timeout: 5, fallback: :transparent },
+      embedding_guard: { threshold: 0.85 },
+      audit_prune: { interval_seconds: 3600, max_entries: 1000 },
+      private_text: { max_bytes: 65_536, opaque_token_min_length: 24, additional_formats: [] }
+    }
   }
 }
 ```
@@ -110,13 +105,13 @@ Each pattern includes a regex. Types with structured checksums (`credit_card`, `
 
 This design means erasure logic lives here but the memory store is passed in from the caller (typically from `lex-memory`'s consolidation runner).
 
-Audit log entries: `{ action: Symbol, at: Time, **details }` — capped at `MAX_AUDIT_LOG_SIZE` (1000) by the `AuditPrune` actor.
+Audit log entries: `{ action: Symbol, at: Time, **details }` — capped at `audit_prune.max_entries` (1,000 by default) by the `AuditPrune` actor.
 
 ## Actors
 
 | Actor | Interval | Runner Method | What It Does |
 |-------|----------|---------------|--------------|
-| `AuditPrune` | Every 3600s | `prune_audit_log` | Caps the audit log at `MAX_AUDIT_LOG_SIZE` (1000) by shifting oldest entries off the front |
+| `AuditPrune` | Every 3600s | `prune_audit_log` | Caps the audit log at `audit_prune.max_entries` (1,000 by default) by shifting oldest entries off the front |
 
 ## enforce_boundary Logic
 
@@ -142,4 +137,4 @@ Unknown directions: nil return (caller must handle).
 - `Redactor.redact` sorts detections by position descending to avoid offset shift during string replacement
 - Erasure methods receive a live array reference and mutate it — callers must pass the actual store's array
 - `@erasure_engine` on the runner is lazily initialized; each runner instance has its own audit log
-- `prune_audit_log` uses `shift` in a loop to remove oldest entries first; the `AuditPrune` actor calls this hourly to prevent unbounded growth
+- `prune_audit_log` removes the oldest entries in one pass. The actor runs hourly by default.

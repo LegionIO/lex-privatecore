@@ -1,12 +1,16 @@
 # frozen_string_literal: true
 
 require 'securerandom'
+require 'legion/cache'
+require 'legion/cache/helper'
 
 module Legion
   module Extensions
     module Privatecore
       module Helpers
         module Redactor
+          extend Legion::Cache::Helper
+
           REDACTION_MARKER = '[REDACTED]'
 
           module_function
@@ -94,16 +98,14 @@ module Legion
             result
           end
 
-          def persist_mapping(mapping:, key:, ttl:)
+          def persist_mapping(mapping:, key:, ttl:, **)
             actual_key = key || SecureRandom.uuid
-            Legion::Cache.set("privatecore:mapping:#{actual_key}", mapping, ttl: ttl) if defined?(Legion::Cache) # rubocop:disable Legion/HelperMigration/DirectCache
+            cache_set(":mapping:#{actual_key}", mapping, ttl: ttl)
             actual_key
           end
 
-          def retrieve_mapping(key:)
-            return nil unless defined?(Legion::Cache)
-
-            Legion::Cache.get("privatecore:mapping:#{key}") # rubocop:disable Legion/HelperMigration/DirectCache
+          def retrieve_mapping(key:, **)
+            cache_get(":mapping:#{key}")
           end
         end
       end

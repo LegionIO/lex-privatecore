@@ -11,7 +11,7 @@ end
 
 $LOADED_FEATURES << 'legion/extensions/actors/every'
 
-require_relative '../../../../../lib/legion/extensions/privatecore/actors/audit_prune'
+require 'legion/extensions/privatecore/actors/audit_prune'
 
 RSpec.describe Legion::Extensions::Privatecore::Actor::AuditPrune do
   subject(:actor) { described_class.new }

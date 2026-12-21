@@ -36,6 +36,12 @@ gem 'lex-privatecore'
 
 ## Usage
 
+### Upgrading to 0.2.2
+
+Move the entire top-level `privatecore` object under `extensions.privatecore` before starting the new version. PrivateCore reads only this extension namespace. Check any customized pattern list, redaction mode, mapping cache, NER endpoint and embedding threshold. Leaving settings at the old path selects the defaults.
+
+The host registers [PrivateCore's defaults](lib/legion/extensions/privatecore/settings.rb) on discovery. Standalone clients use the same defaults and read current settings on each call. Client construction never writes a policy back to shared settings.
+
 ### Private conversation and model work
 
 Use the in-process predicate before sending a human turn to a configured model and before retaining a generated result.
@@ -56,6 +62,12 @@ Both standalone and hosted callers read `extensions.privatecore.private_text` on
 {
   "extensions": {
     "privatecore": {
+      "patterns": {
+        "enabled": ["email", "phone", "ssn", "ip"],
+        "validation": {}
+      },
+      "redaction": { "mode": "redact", "cache_mappings": false, "cache_ttl": 3600 },
+      "ner": { "enabled": false, "service_url": null, "allow_http": false, "timeout": 5, "fallback": "transparent" },
       "audit_prune": {
         "interval_seconds": 1800,
         "max_entries": 500
@@ -86,6 +98,10 @@ Pattern checks can miss unfamiliar secrets or reject an ordinary number. Authent
 The optional embedding guard reads `extensions.privatecore.embedding_guard.threshold` and defaults to 0.85. Move any previous top-level `privatecore.embedding_guard.threshold` value under `extensions`. An explicit `threshold:` argument takes precedence. The effective threshold must be a finite real number from 0 to 1, inclusive. An invalid threshold returns `safe: false` and `error: :invalid_threshold` before a provider request. The guard reads the `:vector` from a `Legion::LLM` result and also accepts a numeric array. It keeps only screened pattern vectors in process and uses digests for its lookup keys.
 
 ### Outbound Boundary Enforcement
+
+`patterns.enabled` selects built-in detectors. Use `patterns.validation` to request checksum validation for individual supported detectors. Redaction modes are `redact`, `placeholder`, `mask` and `synthetic`. Reversible mappings contain original text. Keep `redaction.cache_mappings` disabled unless the deployment permits caching them. The TTL is in seconds.
+
+NER sends text to the configured service only when enabled or when the caller supplies a service URL. Use HTTPS. Plain HTTP additionally requires `ner.allow_http: true`. On service failure, `transparent` retains regex detections with a fallback indicator, `silent` keeps regex detections and `strict` raises a service error.
 
 ```ruby
 require 'legion/extensions/privatecore'

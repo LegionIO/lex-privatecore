@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/actors/every'
-require 'legion/extensions/privatecore/helpers/configuration'
+require 'legion/extensions/privatecore/settings'
 
 module Legion
   module Extensions
@@ -16,8 +16,12 @@ module Legion
             'prune_audit_log'
           end
 
-          def time
-            Legion::Extensions::Privatecore::Helpers::Configuration.audit_limit(field: :interval_seconds, configured: settings)
+          def time(**)
+            maximum = Legion::Extensions::Privatecore.default_settings[:audit_prune][:interval_seconds]
+            config = settings
+            prune = config.is_a?(Hash) ? config[:audit_prune] : nil
+            interval = prune.is_a?(Hash) ? prune[:interval_seconds] : nil
+            interval.is_a?(Integer) && interval.between?(1, maximum) ? interval : maximum
           end
 
           def run_now?
