@@ -1,6 +1,6 @@
 # lex-privatecore
 
-Privacy boundary enforcement and cryptographic erasure for the LegionIO cognitive architecture. Strips PII from outbound text via regex patterns (18 types) with optional NER service augmentation, detects boundary probe attempts in inbound text, supports reversible redaction (4 modes), and provides selective memory erasure operations with an audit log.
+PrivateCore screens model input locally, strips PII from outbound text with 18 built-in patterns and optional NER, and flags inbound probes. Erasure helpers remove entries from caller-provided arrays and keep in-memory audit logs.
 
 ## Gem Info
 
@@ -15,7 +15,9 @@ Privacy boundary enforcement and cryptographic erasure for the LegionIO cognitiv
 ```
 lib/legion/extensions/privatecore/
   version.rb
+  settings.rb     # Registers extension defaults for pre-discovery and hosted use
   helpers/
+    private_text.rb # Local checks for model inputs and generated text
     boundary.rb    # Coordinator: delegates to Patterns, Redactor, NerClient; PROBE_PATTERNS, REDACTION_MARKER
     patterns.rb    # PATTERNS (18 types), detect(), validate_checksum(), Luhn/IBAN/Verhoeff/Base58Check
     redactor.rb    # redact() (4 modes: redact/placeholder/mask/synthetic), restore(), persist_mapping(), retrieve_mapping()
@@ -103,9 +105,7 @@ The canonical defaults live in [settings.rb](lib/legion/extensions/privatecore/s
 
 `Helpers::Erasure` maintains an `@audit_log` array. Erasure methods (`erase_by_type`, `erase_by_partition`, `full_erasure`) operate on a passed-in `traces` array (mutating it in-place with `reject!` or `clear`), then record to the audit log.
 
-This design means erasure logic lives here but the memory store is passed in from the caller (typically from `lex-memory`'s consolidation runner).
-
-Audit log entries: `{ action: Symbol, at: Time, **details }` — capped at `audit_prune.max_entries` (1,000 by default) by the `AuditPrune` actor.
+The owner supplies the memory store. Each erasure engine maintains its own audit log. The `AuditPrune` actor limits only the hosted runner's log to `audit_prune.max_entries` (1,000 by default).
 
 ## Actors
 
@@ -125,9 +125,8 @@ Unknown directions: nil return (caller must handle).
 
 ## Integration Points
 
-- **lex-memory**: `Consolidation#erase_by_type` and `erase_by_agent` delegate to this extension's erasure logic
-- **lex-extinction**: level 4 (cryptographic erasure) triggers `full_erasure` on all memory traces
-- **lex-tick**: outbound text passes through `enforce_boundary` before delivery; inbound signals checked for probes
+- The in-process `Legion::Extensions::Privatecore::Helpers::PrivateText.eligible?` predicate works before host discovery. It never submits text to NER.
+- Callers own persistent removal and key destruction. The runner exposes audit and boundary operations and has no `erase_all` entry point.
 - **NER/Presidio**: when `ner.enabled` is true, `NerClient` calls an external Presidio (or compatible) service for entity recognition, merging results with regex detections
 
 ## Development Notes

@@ -1,16 +1,20 @@
 # frozen_string_literal: true
 
+require 'legion/settings'
+
 module Legion
   module Extensions
     module Privatecore
-      # Deployments can lower either limit. A larger value would weaken the
-      # resource bound or let tokens through that the baseline rejects.
+      # These are hard bounds on screening and audit retention. Deployments
+      # can tighten the values through the extension settings below.
       PRIVATE_TEXT_BYTE_CEILING = 65_536
       OPAQUE_TOKEN_LENGTH_CEILING = 24
+      AUDIT_INTERVAL_CEILING = 3600
+      AUDIT_RETENTION_CEILING = 1000
 
       def self.default_settings(**)
         {
-          audit_prune:     { interval_seconds: 3600, max_entries: 1000 },
+          audit_prune:     { interval_seconds: AUDIT_INTERVAL_CEILING, max_entries: AUDIT_RETENTION_CEILING },
           embedding_guard: { threshold: 0.85 },
           patterns:        { enabled: %i[email phone ssn ip], validation: {} },
           redaction:       { mode: :redact, cache_mappings: false, cache_ttl: 3600 },
@@ -25,3 +29,6 @@ module Legion
     end
   end
 end
+
+# PrivateText and the standalone client can load before host discovery.
+Legion::Settings.get.load_module_settings(extensions: { privatecore: Legion::Extensions::Privatecore.default_settings })

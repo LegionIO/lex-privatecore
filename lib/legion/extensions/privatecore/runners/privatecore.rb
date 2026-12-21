@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
-require 'legion/settings'
 require 'legion/extensions/privatecore/settings'
+require 'legion/extensions/privatecore/helpers/boundary'
 require 'legion/extensions/privatecore/helpers/erasure'
 
 module Legion
@@ -12,8 +12,7 @@ module Legion
         module Privatecore
           include Legion::Logging::Helper
           include Legion::Settings::Helper
-          include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                      Legion::Extensions::Helpers.const_defined?(:Lex, false)
+          extend self
 
           def enforce_boundary(text:, direction: :outbound, mode: nil, service_url: nil, **)
             case direction
@@ -90,7 +89,7 @@ module Legion
           end
 
           def prune_audit_log(**)
-            maximum = Legion::Extensions::Privatecore.default_settings[:audit_prune][:max_entries]
+            maximum = Legion::Extensions::Privatecore::AUDIT_RETENTION_CEILING
             config = settings
             prune = config.is_a?(Hash) ? config[:audit_prune] : nil
             cap = prune.is_a?(Hash) ? prune[:max_entries] : nil

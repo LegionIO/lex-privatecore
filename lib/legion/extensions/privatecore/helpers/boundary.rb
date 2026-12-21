@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'legion/settings'
-require 'legion/settings/deep_merge'
 require 'legion/extensions/privatecore/settings'
 require 'legion/extensions/privatecore/helpers/patterns'
 require 'legion/extensions/privatecore/helpers/redactor'
@@ -29,11 +27,9 @@ module Legion
           def strip_pii(text, mode: nil, service_url: nil, **)
             return { cleaned: text, mapping: {}, detections: [], source: :none } unless text.is_a?(String)
 
-            # A standalone call may precede the host's default registration.
-            policy = Legion::Settings::DeepMerge.merge_defaults(defaults: Legion::Extensions::Privatecore.default_settings, settings: settings)
-            redaction = policy[:redaction]
-            detections = detect_patterns(text: text, patterns: policy[:patterns])
-            ner_fallback = apply_ner(detections: detections, text: text, service_url: service_url, ner: policy[:ner])
+            redaction = settings[:redaction]
+            detections = detect_patterns(text: text)
+            ner_fallback = apply_ner(detections: detections, text: text, service_url: service_url)
             selected = mode.nil? ? redaction[:mode] : mode
             result = Legion::Extensions::Privatecore::Helpers::Redactor.redact(text, detections: detections, mode: selected.to_sym)
             source = determine_source(detections, ner_fallback)
@@ -51,11 +47,10 @@ module Legion
           def contains_pii?(text, service_url: nil, **)
             return false unless text.is_a?(String)
 
-            policy = Legion::Settings::DeepMerge.merge_defaults(defaults: Legion::Extensions::Privatecore.default_settings, settings: settings)
-            detections = detect_patterns(text: text, patterns: policy[:patterns])
+            detections = detect_patterns(text: text)
             return true unless detections.empty?
 
-            apply_ner(detections: detections, text: text, service_url: service_url, ner: policy[:ner])
+            apply_ner(detections: detections, text: text, service_url: service_url)
             !detections.empty?
           end
 
@@ -65,7 +60,8 @@ module Legion
             PROBE_PATTERNS.any? { |p| p.match?(text) }
           end
 
-          def detect_patterns(text:, patterns:, **)
+          def detect_patterns(text:, **)
+            patterns = settings[:patterns]
             enabled = patterns[:enabled]
             known = Legion::Extensions::Privatecore::Helpers::Patterns::PATTERNS
             unless enabled.is_a?(Array) && enabled.all? { |type| (type.is_a?(String) || type.is_a?(Symbol)) && known.key?(type.to_sym) }
@@ -77,7 +73,8 @@ module Legion
           end
           private_class_method :detect_patterns
 
-          def apply_ner(detections:, text:, service_url:, ner:, **)
+          def apply_ner(detections:, text:, service_url:, **)
+            ner = settings[:ner]
             return false unless service_url || ner[:enabled] == true
 
             url = service_url || ner[:service_url]

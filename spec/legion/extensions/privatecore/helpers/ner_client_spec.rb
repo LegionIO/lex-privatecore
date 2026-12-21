@@ -6,7 +6,29 @@ require 'faraday'
 RSpec.describe Legion::Extensions::Privatecore::Helpers::NerClient do
   let(:service_url) { 'http://presidio:5002/analyze' }
 
+  describe '.build_connection' do
+    it 'uses the current timeout for opening and reading unless explicitly overridden' do
+      Legion::Settings.with_overlay(extensions: { privatecore: { ner: { timeout: 7 } } }) do
+        expect(described_class.build_connection(service_url: service_url).options).to have_attributes(timeout: 7, open_timeout: 7)
+        expect(described_class.build_connection(service_url: service_url, timeout: 2).options).to have_attributes(timeout: 2, open_timeout: 2)
+      end
+      expect(described_class.build_connection(service_url: service_url).options).to have_attributes(timeout: 5, open_timeout: 5)
+    end
+  end
+
   describe '.analyze' do
+    it 'applies the configured fallback to HTTP errors without exposing the response body' do
+      stubs = Faraday::Adapter::Test::Stubs.new do |stub|
+        stub.post('/analyze') { [503, {}, 'private response body'] }
+      end
+      connection = Faraday.new(url: service_url) { |f| f.adapter :test, stubs }
+      expect(described_class.analyze(text: 'sample', connection: connection)).to eq(fallback: true, detections: [])
+      Legion::Settings.with_overlay(extensions: { privatecore: { ner: { fallback: 'strict' } } }) do
+        expect { described_class.analyze(text: 'sample', connection: connection) }
+          .to raise_error(Legion::Extensions::Privatecore::Helpers::NerClient::NerServiceUnavailable, 'NER service unavailable')
+      end
+    end
+
     it 'applies standalone timeout and strict fallback settings before host discovery' do
       stubs = Faraday::Adapter::Test::Stubs.new do |stub|
         stub.post('/analyze') do |env|

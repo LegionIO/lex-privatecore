@@ -17,7 +17,7 @@ module Legion
           end
 
           def time(**)
-            maximum = Legion::Extensions::Privatecore.default_settings[:audit_prune][:interval_seconds]
+            maximum = Legion::Extensions::Privatecore::AUDIT_INTERVAL_CEILING
             config = settings
             prune = config.is_a?(Hash) ? config[:audit_prune] : nil
             interval = prune.is_a?(Hash) ? prune[:interval_seconds] : nil
@@ -28,6 +28,7 @@ module Legion
             false
           end
 
+          # Pruning only trims this process's audit log and must not create a task or start a chain.
           def use_runner?
             false
           end

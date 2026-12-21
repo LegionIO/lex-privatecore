@@ -1,10 +1,10 @@
 # lex-privatecore
 
-Privacy boundary enforcement and cryptographic erasure for brain-modeled agentic AI. Detects and strips PII from outbound text, identifies boundary probe attempts in inbound text, and provides selective memory erasure with audit logging.
+PrivateCore screens text for private details before model use, redacts outbound text and flags inbound attempts to extract private data. It also supports selective removal of entries from caller-provided trace arrays and records those operations in memory.
 
 ## Overview
 
-`lex-privatecore` protects the agent's private knowledge and the privacy of its human partners. It operates on two fronts: preventing private information from leaking out (outbound PII stripping) and detecting attempts to manipulate the agent into revealing private data (probe detection).
+Use `Legion::Extensions::Privatecore::Helpers::PrivateText.eligible?` for a local yes-or-no check. Use `enforce_boundary` when you need redacted text or an inbound probe decision. The default detectors and probe patterns are listed below.
 
 ## PII Detection Patterns
 
@@ -40,7 +40,7 @@ gem 'lex-privatecore'
 
 Move the entire top-level `privatecore` object under `extensions.privatecore` before starting the new version. PrivateCore reads only this extension namespace. Check any customized pattern list, redaction mode, mapping cache, NER endpoint and embedding threshold. Leaving settings at the old path selects the defaults.
 
-The host registers [PrivateCore's defaults](lib/legion/extensions/privatecore/settings.rb) on discovery. Standalone clients use the same defaults and read current settings on each call. Client construction never writes a policy back to shared settings.
+PrivateCore registers [its defaults](lib/legion/extensions/privatecore/settings.rb) with Legion Settings when the extension or a standalone helper loads. The same defaults survive settings reloads. Clients read current values on each call. To replace the detector list, load the configuration file before requiring PrivateCore. Request overlays add array entries to the existing list.
 
 ### Private conversation and model work
 
@@ -111,7 +111,7 @@ result = Legion::Extensions::Privatecore::Runners::Privatecore.enforce_boundary(
   text: "My email is alice@example.com and my phone is 555-123-4567",
   direction: :outbound
 )
-# => { original_length: 57, cleaned: "My email is [REDACTED] and my phone is [REDACTED]",
+# => { original_length: 58, cleaned: "My email is [REDACTED] and my phone is [REDACTED]",
 #      pii_found: true, direction: :outbound }
 ```
 
@@ -147,7 +147,7 @@ Legion::Extensions::Privatecore::Runners::Privatecore.detect_probe(
 ```ruby
 # Review the erasure log
 Legion::Extensions::Privatecore::Runners::Privatecore.erasure_audit
-# => { audit_log: [...], count: 3 }
+# => { audit_log: [], count: 0 }
 ```
 
 ## Actors

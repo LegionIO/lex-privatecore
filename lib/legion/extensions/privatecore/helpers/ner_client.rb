@@ -4,8 +4,6 @@ require 'faraday'
 require 'legion/json'
 require 'legion/json/helper'
 require 'legion/logging/helper'
-require 'legion/settings'
-require 'legion/settings/deep_merge'
 require 'legion/extensions/privatecore/settings'
 require 'legion/extensions/privatecore/helpers/patterns'
 
@@ -49,11 +47,8 @@ module Legion
           module_function
 
           def analyze(text:, connection:, fallback: nil, timeout: nil, **)
-            if timeout.nil? || fallback.nil?
-              policy = Legion::Settings::DeepMerge.merge_defaults(defaults: Legion::Extensions::Privatecore.default_settings, settings: settings)
-              timeout = policy[:ner][:timeout] if timeout.nil?
-              fallback = policy[:ner][:fallback] if fallback.nil?
-            end
+            timeout = settings[:ner][:timeout] if timeout.nil?
+            fallback = settings[:ner][:fallback] if fallback.nil?
 
             response = connection.post do |req|
               req.headers['Content-Type'] = 'application/json'
@@ -83,10 +78,7 @@ module Legion
           end
 
           def build_connection(service_url:, timeout: nil, **)
-            if timeout.nil?
-              policy = Legion::Settings::DeepMerge.merge_defaults(defaults: Legion::Extensions::Privatecore.default_settings, settings: settings)
-              timeout = policy[:ner][:timeout]
-            end
+            timeout = settings[:ner][:timeout] if timeout.nil?
 
             Faraday.new(url: service_url) do |f|
               f.options.timeout = timeout
@@ -96,7 +88,7 @@ module Legion
           end
 
           def parse_response(response, text)
-            return [] unless response.status == 200
+            raise Faraday::Error, 'NER service unavailable' unless response.status == 200
 
             entities = json_load(response.body)
             entities.filter_map do |entity|

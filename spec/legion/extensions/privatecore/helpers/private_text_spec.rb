@@ -60,55 +60,62 @@ RSpec.describe Legion::Extensions::Privatecore::Helpers::PrivateText do
   end
 
   context 'with live extension settings' do
-    around do |example|
-      previous = Legion::Settings.loader
-      Legion::Settings.loader = Legion::Settings::Loader.new
-      example.run
-    ensure
-      Legion::Settings.loader = previous
+    it 'reads partial overrides without changing them or retaining an old limit' do
+      expect(described_class.eligible?(text: 'hello')).to be(true)
+      profile = { private_text: { max_bytes: 3 }.freeze }.freeze
+      Legion::Settings.with_overlay(extensions: { privatecore: profile }) do
+        expect(described_class.eligible?(text: 'hello', max_bytes: 20)).to be(false)
+        expect(described_class.eligible?(text: '好')).to be(true)
+        expect(described_class.eligible?(text: '好', max_bytes: 2)).to be(false)
+        expect(described_class.eligible?(text: "\u337F")).to be(false) # NFKC expands to 株式会社
+        expect(profile).to eq(private_text: { max_bytes: 3 })
+        Legion::Settings.with_overlay(extensions: { privatecore: { private_text: { max_bytes: 5 } } }) do
+          expect(described_class.eligible?(text: 'hello')).to be(true)
+        end
+        expect(described_class.eligible?(text: 'hello')).to be(false)
+      end
+      expect(described_class.eligible?(text: 'hello')).to be(true)
     end
 
-    def extensions
-      Legion::Settings.loader.settings[:extensions]
-    end
-
-    it 'reads partial settings before host registration without storing defaults or retaining an old limit' do
-      expect(described_class.eligible?(text: 'hello')).to be(true)
-      extensions[:privatecore] = { private_text: { max_bytes: 3 }.freeze }
-      expect(described_class.eligible?(text: 'hello', max_bytes: 20)).to be(false)
-      expect(described_class.eligible?(text: '好')).to be(true)
-      expect(described_class.eligible?(text: '好', max_bytes: 2)).to be(false)
-      expect(described_class.eligible?(text: "\u337F")).to be(false) # NFKC expands to 株式会社
-      expect(extensions[:privatecore]).to eq(private_text: { max_bytes: 3 })
-      extensions[:privatecore] = { private_text: { max_bytes: 5 } }
-      expect(described_class.eligible?(text: 'hello')).to be(true)
+    it 'keeps concurrent callers on their own budgets' do
+      Legion::Settings.with_overlay(extensions: { privatecore: { private_text: { max_bytes: 3 } } }) do
+        other = Thread.new do
+          Legion::Settings.with_overlay(extensions: { privatecore: { private_text: { max_bytes: 5 } } }) do
+            described_class.eligible?(text: 'hello')
+          end
+        end
+        expect(other.value).to be(true)
+        expect(described_class.eligible?(text: 'hello')).to be(false)
+      end
     end
 
     it 'allows a lower opaque-token threshold while still requiring upper case, lower case and a digit' do
-      extensions[:privatecore] = Legion::Extensions::Privatecore.default_settings
       expect(described_class.eligible?(text: 'aB3' * 3)).to be(true)
       expect(described_class.eligible?(text: 'aB3' * 8)).to be(false)
-      extensions[:privatecore][:private_text][:opaque_token_min_length] = 9
-      expect(described_class.eligible?(text: 'aB3' * 3)).to be(false)
-      expect(described_class.eligible?(text: 'aB3' * 2)).to be(true)
-      expect(described_class.eligible?(text: 'abcDefGhi')).to be(true)
-      expect(described_class.eligible?(text: 'abcdef123')).to be(true)
+      Legion::Settings.with_overlay(extensions: { privatecore: { private_text: { opaque_token_min_length: 9 } } }) do
+        expect(described_class.eligible?(text: 'aB3' * 3)).to be(false)
+        expect(described_class.eligible?(text: 'aB3' * 2)).to be(true)
+        expect(described_class.eligible?(text: 'abcDefGhi')).to be(true)
+        expect(described_class.eligible?(text: 'abcdef123')).to be(true)
+      end
     end
 
     it 'adds named detectors without replacing mandatory checks or changing future defaults' do
       url = 'https://example.test/guide'
       expect(described_class.eligible?(text: url)).to be(true)
-      extensions[:privatecore] = Legion::Extensions::Privatecore.default_settings
-      extensions[:privatecore][:private_text][:additional_formats] << 'url'
-      expect(described_class.eligible?(text: url)).to be(false)
-      expect(described_class.eligible?(text: 'read the guide')).to be(true)
+      Legion::Settings.with_overlay(extensions: { privatecore: { private_text: { additional_formats: ['url'] } } }) do
+        expect(described_class.eligible?(text: url)).to be(false)
+        expect(described_class.eligible?(text: 'read the guide')).to be(true)
+      end
       expect(Legion::Extensions::Privatecore.default_settings[:private_text][:additional_formats]).to be_empty
 
       sensitive = ['IP 192.0.2.1', 'password=fixture', "a\u200Bb", 'aB3' * 8]
       [[], [:url]].each do |names|
-        extensions[:privatecore] = { private_text: { additional_formats: names, enabled: false, formats: [] } }
-        expect(described_class.eligible?(text: url)).to eq(names.empty?)
-        sensitive.each { |text| expect(described_class.eligible?(text: text)).to be(false) }
+        policy = { additional_formats: names, enabled: false, formats: [] }
+        Legion::Settings.with_overlay(extensions: { privatecore: { private_text: policy } }) do
+          expect(described_class.eligible?(text: url)).to eq(names.empty?)
+          sensitive.each { |text| expect(described_class.eligible?(text: text)).to be(false) }
+        end
       end
     end
 
@@ -120,8 +127,9 @@ RSpec.describe Legion::Extensions::Privatecore::Helpers::PrivateText do
         { additional_formats: ['^custom$'] }, { additional_formats: [/custom/] }
       ]
       invalid.each do |value|
-        extensions[:privatecore] = { private_text: value }
-        expect(described_class.eligible?(text: 'ordinary prose')).to be(false), value.inspect
+        Legion::Settings.with_overlay(extensions: { privatecore: { private_text: value } }) do
+          expect(described_class.eligible?(text: 'ordinary prose')).to be(false), value.inspect
+        end
       end
     end
   end

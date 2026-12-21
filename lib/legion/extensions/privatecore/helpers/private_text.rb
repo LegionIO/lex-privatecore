@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'legion/logging'
-require 'legion/settings'
 require 'legion/extensions/privatecore/settings'
 require 'legion/extensions/privatecore/helpers/patterns'
 
@@ -12,7 +10,6 @@ module Legion
         # A rejection gate for private reasoning. It never calls a model, sends
         # text to NER, persists a mapping, or returns a captured value.
         module PrivateText
-          extend Legion::Logging::Helper
           extend Legion::Settings::Helper
 
           # These detectors are mandatory, independent of the redaction policy.
@@ -59,19 +56,11 @@ module Legion
           module_function
 
           def eligible?(text:, max_bytes: Legion::Extensions::Privatecore::PRIVATE_TEXT_BYTE_CEILING, **)
-            # Standalone callers can use this helper before host discovery.
-            # Read live settings once and leave partial configurations intact.
             config = settings
             return false unless config.is_a?(Hash)
 
-            policy = Legion::Extensions::Privatecore.default_settings[:private_text]
-            if config.key?(:private_text)
-              configured = config[:private_text]
-              return false unless configured.is_a?(Hash)
-
-              policy.merge!(configured)
-            end
-            return false unless valid_limits?(policy: policy, max_bytes: max_bytes)
+            policy = config[:private_text]
+            return false unless policy.is_a?(Hash) && valid_limits?(policy: policy, max_bytes: max_bytes)
 
             limit = [max_bytes, policy[:max_bytes]].min
             return false unless valid_text?(text: text, max_bytes: limit)

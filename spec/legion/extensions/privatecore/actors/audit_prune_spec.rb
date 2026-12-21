@@ -1,17 +1,9 @@
 # frozen_string_literal: true
 
-module Legion
-  module Extensions
-    module Actors
-      class Every # rubocop:disable Lint/EmptyClass
-      end
-    end
-  end
-end
-
 $LOADED_FEATURES << 'legion/extensions/actors/every'
 
 require 'legion/extensions/privatecore/actors/audit_prune'
+require 'legion/extensions/privatecore/client'
 
 RSpec.describe Legion::Extensions::Privatecore::Actor::AuditPrune do
   subject(:actor) { described_class.new }
@@ -22,6 +14,22 @@ RSpec.describe Legion::Extensions::Privatecore::Actor::AuditPrune do
 
   describe '#runner_function' do
     it { expect(actor.runner_function).to eq 'prune_audit_log' }
+
+    it 'prunes the hosted runner audit with live settings and leaves client logs alone' do
+      client = Legion::Extensions::Privatecore::Client.new
+      client.erasure_audit[:audit_log].push(:one, :two)
+      audit = actor.runner_class.erasure_audit[:audit_log]
+      original = audit.dup
+      audit.replace(%i[first second third])
+      Legion::Settings.with_overlay(extensions: { privatecore: { audit_prune: { interval_seconds: 20, max_entries: 1 } } }) do
+        expect(actor.time).to eq(20)
+        expect(actor.runner_class.public_send(actor.runner_function)).to eq(pruned: 2, remaining: 1)
+      end
+      expect(audit).to eq([:third])
+      expect(client.erasure_audit[:audit_log]).to eq(%i[one two])
+    ensure
+      audit.replace(original)
+    end
   end
 
   describe '#time' do

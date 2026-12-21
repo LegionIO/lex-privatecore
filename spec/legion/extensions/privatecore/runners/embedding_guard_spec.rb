@@ -48,16 +48,11 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
 
       context 'with standalone extension settings' do
         around do |example|
-          previous = Legion::Settings.loader
-          Legion::Settings.loader = Legion::Settings::Loader.new
-          example.run
-        ensure
-          Legion::Settings.loader = previous
+          guard = example.metadata.fetch(:guard_settings, { threshold: 0.5 })
+          Legion::Settings.with_overlay(extensions: { privatecore: { embedding_guard: guard } }) { example.run }
         end
 
-        before do |example|
-          guard = example.metadata.fetch(:guard_settings, { threshold: 0.5 })
-          Legion::Settings.loader.settings[:extensions][:privatecore] = { embedding_guard: guard }
+        before do
           allow(Legion::LLM).to receive(:embed).with('question').and_return([1.0, 0.0])
           allow(Legion::LLM).to receive(:embed).with('phrase').and_return([0.6, 0.8])
         end
@@ -86,10 +81,11 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
           expect(Legion::Settings[:extensions][:privatecore]).not_to have_key(:client)
         end
 
-        it 'keeps the default on partial configuration without writing it back', guard_settings: { enabled: true } do
+        it 'keeps the default on partial configuration without changing the override', guard_settings: { enabled: true } do |example|
           expect(Legion::Extensions::Privatecore.default_settings[:embedding_guard][:threshold]).to eq(0.85)
           expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to include(safe: true)
-          expect(Legion::Settings[:extensions][:privatecore][:embedding_guard]).to eq(enabled: true)
+          expect(example.metadata[:guard_settings]).to eq(enabled: true)
+          expect(Legion::Settings[:extensions][:privatecore][:embedding_guard]).to eq(enabled: true, threshold: 0.85)
         end
 
         it 'honors both finite endpoints and refreshes the configured value on each call' do
@@ -124,17 +120,19 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
         end
 
         it 'screens input and built-in examples against the live policy before calling a provider' do
-          Legion::Settings.loader.settings[:extensions][:privatecore][:private_text] = { max_bytes: 6 }
           expect(Legion::LLM).not_to receive(:embed)
-          expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to include(safe: false, error: :private_text)
-          expect(client.check_embedding_similarity(input: 'short')).to include(safe: false, error: :private_text)
+          Legion::Settings.with_overlay(extensions: { privatecore: { private_text: { max_bytes: 6 } } }) do
+            expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to include(safe: false, error: :private_text)
+            expect(client.check_embedding_similarity(input: 'short')).to include(safe: false, error: :private_text)
+          end
         end
 
         it 'rescreens cached examples when the configured limit changes' do
           expect(client.cache_pattern_embeddings(patterns: ['phrase'])).to eq('phrase' => [0.6, 0.8])
-          Legion::Settings.loader.settings[:extensions][:privatecore][:private_text] = { max_bytes: 5 }
-          expect { client.cache_pattern_embeddings(patterns: ['phrase']) }.to raise_error(ArgumentError, 'private_text')
-          expect(client.check_embedding_similarity(input: 'short', patterns: ['phrase'])).to include(safe: false, error: :private_text)
+          Legion::Settings.with_overlay(extensions: { privatecore: { private_text: { max_bytes: 5 } } }) do
+            expect { client.cache_pattern_embeddings(patterns: ['phrase']) }.to raise_error(ArgumentError, 'private_text')
+            expect(client.check_embedding_similarity(input: 'short', patterns: ['phrase'])).to include(safe: false, error: :private_text)
+          end
           expect(Legion::LLM).to have_received(:embed).once
         end
       end

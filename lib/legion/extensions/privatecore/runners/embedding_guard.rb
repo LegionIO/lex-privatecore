@@ -2,8 +2,7 @@
 
 require 'digest/sha2'
 require 'faraday'
-require 'legion/settings'
-require 'legion/settings/deep_merge'
+require 'legion/logging'
 require 'legion/extensions/privatecore/settings'
 require 'legion/extensions/privatecore/helpers/private_text'
 require 'legion/extensions/privatecore/helpers/similarity'
@@ -43,11 +42,8 @@ module Legion
             end
 
             if threshold.nil?
-              configured = settings
-              if configured.is_a?(Hash)
-                policy = Legion::Settings::DeepMerge.merge_defaults(defaults: Legion::Extensions::Privatecore.default_settings, settings: configured)
-                threshold = policy[:embedding_guard][:threshold] if policy[:embedding_guard].is_a?(Hash)
-              end
+              guard = settings[:embedding_guard]
+              threshold = guard[:threshold] if guard.is_a?(Hash)
             end
             unless threshold.is_a?(Numeric) && threshold.real? && threshold.finite? && threshold.between?(0, 1)
               return { success: false, safe: false, skipped: true, error: :invalid_threshold, matched_pattern: nil, details: [] }

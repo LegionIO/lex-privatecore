@@ -4,10 +4,11 @@
 
 ### Changed
 - Move pattern, redaction, NER and embedding settings from the top-level `privatecore` object to `extensions.privatecore` before upgrading. PrivateCore uses the native settings helper and ignores the old path.
-- Read the audit interval and retention limit independently. Keep standalone and hosted defaults in one place and use the framework cache namespace for reversible mappings.
+- Register the extension defaults once for standalone clients and hosted use. Read live settings without merging defaults per request. Settings reloads keep the same defaults and request overlays extend configured arrays.
+- Read the audit interval and retention limit independently and use the framework cache namespace for reversible mappings.
 
 ### Dependencies
-- Require `legion-settings` 1.4.5 or newer for non-mutating default merges before host registration.
+- Require `legion-settings` 1.4.5 or newer to preserve configured arrays and scalar values when registering defaults.
 - Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
 
 ### Added
@@ -16,6 +17,7 @@
 - Configure the audit interval and retained entry count under `extensions.privatecore.audit_prune`. Defaults remain one hour and 1,000 entries.
 
 ### Fixed
+- Support direct boundary and audit runner calls before host discovery. Apply the configured NER fallback to unsuccessful HTTP responses.
 - Check immutable snapshots of inputs and built-in or custom patterns before embedding. Recheck cached examples against the current policy and exclude rejected text from the provider and pattern cache.
 - Read `extensions.privatecore.embedding_guard.threshold` and use the optional LLM helper. Report provider errors without logging submitted text or custom patterns.
 - Preserve configured thresholds in standalone clients and use the canonical default when only other guard settings are configured.

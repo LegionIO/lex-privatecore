@@ -38,17 +38,35 @@ RSpec.describe Legion::Extensions::Privatecore::Helpers::Boundary do
       expect(result[:detections]).to eq([])
     end
 
-    it 'reads live pattern and validation settings without mutating standalone defaults' do
+    it 'keeps a configured detector list intact when registering defaults' do
       card = '4111111111111111'
       policy = { patterns: { enabled: ['credit_card'], validation: { credit_card: 'checksum' } } }
-      Legion::Settings.with_overlay(extensions: { privatecore: policy }) do
+      previous = Legion::Settings.get
+      loader = Legion::Settings::Loader.new
+      loader.settings[:extensions][:privatecore] = policy
+      loader.load_module_settings(previous.merged_modules)
+      begin
+        Legion::Settings.loader = loader
         expect(described_class.strip_pii(card)[:cleaned]).to eq('[REDACTED]')
         expect(described_class.contains_pii?(card)).to be(true)
         expect(described_class.contains_pii?('4111111111111112')).to be(false)
         expect(described_class.contains_pii?('user@example.com')).to be(false)
+        expect(policy.keys).to eq([:patterns])
+      ensure
+        Legion::Settings.loader = previous
       end
       expect(described_class.contains_pii?(card)).to be(false)
       expect(described_class.contains_pii?('user@example.com')).to be(true)
+    end
+
+    it 'applies the native additive array overlay without changing the configured detectors' do
+      policy = { patterns: { enabled: ['credit_card'], validation: { credit_card: 'checksum' } } }
+      Legion::Settings.with_overlay(extensions: { privatecore: policy }) do
+        expect(described_class.contains_pii?('4111111111111111')).to be(true)
+        expect(described_class.contains_pii?('4111111111111112')).to be(false)
+        expect(described_class.contains_pii?('user@example.com')).to be(true)
+      end
+      expect(described_class.contains_pii?('4111111111111111')).to be(false)
     end
 
     it 'ignores top-level policy and never contacts NER or stores mappings by default' do
