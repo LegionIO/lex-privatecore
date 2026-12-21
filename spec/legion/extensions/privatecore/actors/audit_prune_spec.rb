@@ -20,15 +20,17 @@ RSpec.describe Legion::Extensions::Privatecore::Actor::AuditPrune do
       client.erasure_audit[:audit_log].push(:one, :two)
       audit = actor.runner_class.erasure_audit[:audit_log]
       original = audit.dup
-      audit.replace(%i[first second third])
-      Legion::Settings.with_overlay(extensions: { privatecore: { audit_prune: { interval_seconds: 20, max_entries: 1 } } }) do
-        expect(actor.time).to eq(20)
-        expect(actor.runner_class.public_send(actor.runner_function)).to eq(pruned: 2, remaining: 1)
+      begin
+        audit.replace(%i[first second third])
+        Legion::Settings.with_overlay(extensions: { privatecore: { audit_prune: { interval_seconds: 20, max_entries: 1 } } }) do
+          expect(actor.time).to eq(20)
+          expect(actor.runner_class.public_send(actor.runner_function)).to eq(pruned: 2, remaining: 1)
+        end
+        expect(audit).to eq([:third])
+        expect(client.erasure_audit[:audit_log]).to eq(%i[one two])
+      ensure
+        audit.replace(original)
       end
-      expect(audit).to eq([:third])
-      expect(client.erasure_audit[:audit_log]).to eq(%i[one two])
-    ensure
-      audit.replace(original)
     end
   end
 

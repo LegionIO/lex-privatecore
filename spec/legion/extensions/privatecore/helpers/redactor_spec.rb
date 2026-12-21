@@ -81,7 +81,7 @@ RSpec.describe Legion::Extensions::Privatecore::Helpers::Redactor do
   describe '.persist_mapping' do
     before do
       stub_const('Legion::Cache', Class.new do
-        def self.set(key, value, **)
+        def self.set(key, value, *, **)
           @store ||= {}
           @store[key] = value
         end
@@ -111,7 +111,7 @@ RSpec.describe Legion::Extensions::Privatecore::Helpers::Redactor do
   describe '.retrieve_mapping' do
     before do
       stub_const('Legion::Cache', Class.new do
-        def self.set(key, value, **)
+        def self.set(key, value, *, **)
           @store ||= {}
           @store[key] = value
         end
