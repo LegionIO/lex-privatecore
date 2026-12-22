@@ -73,6 +73,43 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::Privatecore do
   end
 
   describe '#prune_audit_log' do
+    let(:audit) { client.erasure_audit[:audit_log] }
+
+    it 'treats partial and malformed policy sections independently of the actor interval' do
+      [nil, false, [], { interval_seconds: 2 }].each do |section|
+        audit.replace(Array.new(1001) { |index| { count: index } })
+        Legion::Settings.with_overlay(extensions: { privatecore: { audit_prune: section } }) do
+          expect(client.prune_audit_log).to eq(pruned: 1, remaining: 1000)
+        end
+      end
+    end
+
+    it 'retains the latest 1,000 entries by default and preserves their order' do
+      audit.concat(Array.new(1002) { |index| { count: index } })
+      expect(client.prune_audit_log).to eq(pruned: 2, remaining: 1000)
+      expect(audit.map { |row| row[:count] }).to eq((2..1001).to_a)
+    end
+
+    it 'applies live retention to this client without letting job arguments override it' do
+      audit.concat(Array.new(5) { |index| { count: index } })
+      Legion::Settings.with_overlay(extensions: { privatecore: { audit_prune: { max_entries: 2 } } }) do
+        expect(client.prune_audit_log(max_entries: 5)).to eq(pruned: 3, remaining: 2)
+        expect(audit).to eq([{ count: 3 }, { count: 4 }])
+      end
+      audit << { count: 5 }
+      expect(client.prune_audit_log).to eq(pruned: 0, remaining: 3)
+    end
+
+    it 'falls back to the default cap for invalid settings without emptying the log' do
+      [nil, 0, -1, 1.5, '2', 1001].each do |value|
+        audit.replace(Array.new(1001) { |index| { count: index } })
+        Legion::Settings.with_overlay(extensions: { privatecore: { audit_prune: { max_entries: value } } }) do
+          expect(client.prune_audit_log).to eq(pruned: 1, remaining: 1000)
+          expect(audit.first).to eq(count: 1)
+        end
+      end
+    end
+
     it 'returns zero pruned when audit log is empty' do
       result = client.prune_audit_log
       expect(result[:pruned]).to eq(0)

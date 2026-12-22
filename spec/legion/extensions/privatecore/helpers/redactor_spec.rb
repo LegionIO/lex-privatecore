@@ -81,7 +81,7 @@ RSpec.describe Legion::Extensions::Privatecore::Helpers::Redactor do
   describe '.persist_mapping' do
     before do
       stub_const('Legion::Cache', Class.new do
-        def self.set(key, value, ttl: nil) # rubocop:disable Lint/UnusedMethodArgument
+        def self.set(key, value, *, **)
           @store ||= {}
           @store[key] = value
         end
@@ -102,6 +102,7 @@ RSpec.describe Legion::Extensions::Privatecore::Helpers::Redactor do
 
     it 'uses provided key' do
       mapping = { '[SSN_1]' => '123-45-6789' }
+      expect(described_class).to receive(:cache_set).with(':mapping:my-key', mapping, ttl: 3600).and_call_original
       key = described_class.persist_mapping(mapping: mapping, key: 'my-key', ttl: 3600)
       expect(key).to eq('my-key')
     end
@@ -110,7 +111,7 @@ RSpec.describe Legion::Extensions::Privatecore::Helpers::Redactor do
   describe '.retrieve_mapping' do
     before do
       stub_const('Legion::Cache', Class.new do
-        def self.set(key, value, ttl: nil) # rubocop:disable Lint/UnusedMethodArgument
+        def self.set(key, value, *, **)
           @store ||= {}
           @store[key] = value
         end

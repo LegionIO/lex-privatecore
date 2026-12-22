@@ -1,13 +1,21 @@
 # frozen_string_literal: true
 
 require 'faraday'
-require 'json'
+require 'legion/json'
+require 'legion/json/helper'
+require 'legion/logging/helper'
+require 'legion/extensions/privatecore/settings'
+require 'legion/extensions/privatecore/helpers/patterns'
 
 module Legion
   module Extensions
     module Privatecore
       module Helpers
         module NerClient
+          extend Legion::JSON::Helper
+          extend Legion::Logging::Helper
+          extend Legion::Settings::Helper
+
           class NerServiceUnavailable < StandardError; end
 
           ENTITY_MAP = {
@@ -38,28 +46,45 @@ module Legion
 
           module_function
 
-          def analyze(text:, connection:, fallback: :transparent, timeout: 5)
+          def analyze(text:, connection:, fallback: nil, timeout: nil, **)
+            ner = settings[:ner]
+            timeout = ner[:timeout] if timeout.nil?
+            fallback = ner[:fallback] if fallback.nil?
+            language = ner[:language]
+            unless language.is_a?(String) && language.ascii_only? && language.match?(/\A[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*\z/i)
+              raise ArgumentError, 'ner.language must be a language code'
+            end
+
             response = connection.post do |req|
               req.headers['Content-Type'] = 'application/json'
-              req.body = ::JSON.generate(text: text, language: 'en')
+              req.body = json_dump({ text: text, language: language })
               req.options.timeout = timeout
             end
 
             parse_response(response, text)
-          rescue Faraday::Error, ::JSON::ParserError => e
-            handle_fallback(fallback, e)
+          rescue Faraday::Error, Legion::JSON::ParseError => e
+            # Transport and parse errors may retain sensitive payloads.
+            report = Legion::Extensions::Privatecore::Helpers::NerClient::NerServiceUnavailable.new('NER service unavailable')
+            report.set_backtrace(e.backtrace)
+            handle_exception(report, level: :warn, operation: :ner_analyze, error_type: e.class.name)
+            raise report, cause: nil if fallback.to_sym == :strict
+
+            fallback.to_sym == :transparent ? { fallback: true, detections: [] } : []
           end
 
-          def available?(connection:)
+          def available?(connection:, **)
             response = connection.get('/health')
             response.status == 200
           rescue Faraday::Error => e
-            Legion::Logging.warn "[privatecore] NER health check failed: #{e.message}" # rubocop:disable Legion/HelperMigration/DirectLogging
+            report = IOError.new('NER health check failed')
+            report.set_backtrace(e.backtrace)
+            handle_exception(report, level: :warn, operation: :ner_health, error_type: e.class.name)
             false
           end
 
-          def build_connection(service_url:, timeout: 5)
-            require 'faraday'
+          def build_connection(service_url:, timeout: nil, **)
+            timeout = settings[:ner][:timeout] if timeout.nil?
+
             Faraday.new(url: service_url) do |f|
               f.options.timeout = timeout
               f.options.open_timeout = timeout
@@ -68,42 +93,26 @@ module Legion
           end
 
           def parse_response(response, text)
-            return [] unless response.status == 200
+            raise Faraday::Error, 'NER service unavailable' unless response.status == 200
 
-            entities = ::JSON.parse(response.body)
+            entities = json_load(response.body)
             entities.filter_map do |entity|
-              type = ENTITY_MAP[entity['entity_type']]
+              type = ENTITY_MAP[entity[:entity_type]]
               next unless type
 
-              category = NER_CATEGORIES[type]
-              if category.nil?
-                begin
-                  category = Patterns::PATTERNS.dig(type, :category) || :unknown
-                rescue NameError => _e
-                  category = :unknown
-                end
+              category = NER_CATEGORIES.fetch(type) do
+                Legion::Extensions::Privatecore::Helpers::Patterns::PATTERNS.fetch(type).fetch(:category)
               end
 
               {
                 type:     type,
                 category: category,
-                start:    entity['start'],
-                end:      entity['end'],
-                match:    text[entity['start']...entity['end']],
-                score:    entity['score'],
+                start:    entity[:start],
+                end:      entity[:end],
+                match:    text[entity[:start]...entity[:end]],
+                score:    entity[:score],
                 source:   :ner
               }
-            end
-          end
-
-          def handle_fallback(fallback, error)
-            case fallback
-            when :transparent
-              { fallback: true, detections: [] }
-            when :strict
-              raise NerServiceUnavailable, "NER service unavailable: #{error.message}"
-            else
-              []
             end
           end
         end

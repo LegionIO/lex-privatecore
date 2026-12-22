@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.2.2] - 2026-12-18
+
+### Changed
+- Move pattern, redaction, NER and embedding settings from the top-level `privatecore` object to `extensions.privatecore` before upgrading. PrivateCore uses the native settings helper and ignores the old path.
+- Register the extension defaults once for standalone clients and hosted use. Read live settings without merging defaults per request. Settings reloads keep the same defaults and request overlays extend configured arrays.
+- Read the audit interval and retention limit independently and use the framework cache namespace for reversible mappings.
+
+### Dependencies
+- Require `legion-settings` 1.4.5 or newer to preserve configured arrays and scalar values when registering defaults.
+- Require `legion-logging` 1.5.0 or later for native exception reporting in standalone and hosted use.
+
+### Added
+- Configure the embedding guard's 15 reference phrases under `extensions.privatecore.embedding_guard.patterns`. Reject empty, malformed or private lists before calling a provider or writing to the cache.
+- Select the NER request language under `extensions.privatecore.ner.language`. English (`en`) remains the default.
+- Provide a bounded local check for credentials, contact and account identifiers, malformed encodings and concealed controls in private model input and derived work. The check returns only a boolean and never calls an external detector.
+- Read live `extensions.privatecore.private_text` settings for stricter byte limits, shorter opaque-token thresholds and additional built-in detectors. Reject malformed policy values and preserve mandatory checks.
+- Configure the audit interval and retained entry count under `extensions.privatecore.audit_prune`. Defaults remain one hour and 1,000 entries.
+
+### Fixed
+- Support direct boundary and audit runner calls before host discovery. Apply the configured NER fallback to unsuccessful HTTP responses.
+- Check immutable snapshots of inputs and built-in or custom patterns before embedding. Recheck cached examples against the current policy and exclude rejected text from the provider and pattern cache.
+- Read `extensions.privatecore.embedding_guard.threshold` and use the optional LLM helper. Report provider errors without logging submitted text or custom patterns.
+- Preserve configured thresholds in standalone clients and use the canonical default when only other guard settings are configured.
+- Apply the similarity threshold to `Legion::LLM` vector results as well as numeric arrays. Keep provider metadata out of the pattern cache.
+- Reject malformed, non-finite or out-of-range similarity thresholds before contacting the provider. Accept zero and one as valid thresholds.
+- Skip embedding when only the optional LLM settings or error classes have loaded. Detect the provider on later calls.
+- Require `legion-crypt` 1.5.13 or newer so its former compatibility layer cannot replace the framework logging helper.
+
 ## [0.2.1] - 2026-05-11
 
 ### Changed

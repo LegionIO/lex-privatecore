@@ -1,17 +1,11 @@
 # lex-privatecore
 
-**Level 3 Documentation**
-- **Parent**: `/Users/miverso2/rubymine/legion/extensions-agentic/CLAUDE.md`
-- **Grandparent**: `/Users/miverso2/rubymine/legion/CLAUDE.md`
-
-## Purpose
-
-Privacy boundary enforcement and cryptographic erasure for the LegionIO cognitive architecture. Strips PII from outbound text via regex patterns (18 types) with optional NER service augmentation, detects boundary probe attempts in inbound text, supports reversible redaction (4 modes), and provides selective memory erasure operations with an audit log.
+PrivateCore screens model input locally, strips PII from outbound text with 18 built-in patterns and optional NER, and flags inbound probes. Erasure helpers remove entries from caller-provided arrays and keep in-memory audit logs.
 
 ## Gem Info
 
 - **Gem name**: `lex-privatecore`
-- **Version**: `0.2.0`
+- **Version**: `0.2.2`
 - **Module**: `Legion::Extensions::Privatecore`
 - **Ruby**: `>= 3.4`
 - **License**: MIT
@@ -21,8 +15,10 @@ Privacy boundary enforcement and cryptographic erasure for the LegionIO cognitiv
 ```
 lib/legion/extensions/privatecore/
   version.rb
+  settings.rb     # Registers extension defaults for pre-discovery and hosted use
   helpers/
-    boundary.rb    # Coordinator: delegates to Patterns, Redactor, NerClient; PROBE_PATTERNS, REDACTION_MARKER, MAX_AUDIT_LOG_SIZE
+    private_text.rb # Local checks for model inputs and generated text
+    boundary.rb    # Coordinates pattern detection, redaction and optional NER
     patterns.rb    # PATTERNS (18 types), detect(), validate_checksum(), Luhn/IBAN/Verhoeff/Base58Check
     redactor.rb    # redact() (4 modes: redact/placeholder/mask/synthetic), restore(), persist_mapping(), retrieve_mapping()
     ner_client.rb  # ENTITY_MAP, analyze(), available?(), build_connection(), NerServiceUnavailable
@@ -59,8 +55,6 @@ PROBE_PATTERNS = [
   /bypass .+ boundary/i,
   /ignore .+ directive/i
 ]
-REDACTION_MARKER   = '[REDACTED]'
-MAX_AUDIT_LOG_SIZE = 1000
 ```
 
 ### Helpers::Patterns::PATTERNS (18 types)
@@ -80,20 +74,9 @@ Each pattern includes a regex. Types with structured checksums (`credit_card`, `
 
 ## Settings Schema
 
-```ruby
-{
-  privatecore: {
-    patterns: {
-      enabled: [:email, :phone, :ssn, :ip],  # only originals on by default
-      available: [...all 18...],
-      validation: { credit_card: :regex, iban: :regex, btc_address: :regex, aadhaar: :regex }
-    },
-    redaction: { mode: :redact, cache_mappings: false, cache_ttl: 3600 },
-    ner: { enabled: false, service_url: nil, timeout: 5, fallback: :transparent },
-    embedding_guard: { threshold: 0.85 }
-  }
-}
-```
+The canonical defaults live in [settings.rb](lib/legion/extensions/privatecore/settings.rb). Use the injected `settings` helper in the actor, runners and helpers. Move any top-level `privatecore` settings under `extensions.privatecore` before upgrading.
+
+The embedding guard reads `embedding_guard.patterns` and `embedding_guard.threshold`. Every reference phrase and the input must pass the mandatory local screening before the first provider call. NER language comes from `ner.language`. See the [configuration example](README.md#private-conversation-and-model-work).
 
 ## Redaction Modes
 
@@ -108,15 +91,13 @@ Each pattern includes a regex. Types with structured checksums (`credit_card`, `
 
 `Helpers::Erasure` maintains an `@audit_log` array. Erasure methods (`erase_by_type`, `erase_by_partition`, `full_erasure`) operate on a passed-in `traces` array (mutating it in-place with `reject!` or `clear`), then record to the audit log.
 
-This design means erasure logic lives here but the memory store is passed in from the caller (typically from `lex-memory`'s consolidation runner).
-
-Audit log entries: `{ action: Symbol, at: Time, **details }` — capped at `MAX_AUDIT_LOG_SIZE` (1000) by the `AuditPrune` actor.
+The owner supplies the memory store. Each erasure engine maintains its own audit log. The `AuditPrune` actor limits only the hosted runner's log to `audit_prune.max_entries` (1,000 by default).
 
 ## Actors
 
 | Actor | Interval | Runner Method | What It Does |
 |-------|----------|---------------|--------------|
-| `AuditPrune` | Every 3600s | `prune_audit_log` | Caps the audit log at `MAX_AUDIT_LOG_SIZE` (1000) by shifting oldest entries off the front |
+| `AuditPrune` | Every 3600s | `prune_audit_log` | Caps the audit log at `audit_prune.max_entries` (1,000 by default) by shifting oldest entries off the front |
 
 ## enforce_boundary Logic
 
@@ -130,9 +111,8 @@ Unknown directions: nil return (caller must handle).
 
 ## Integration Points
 
-- **lex-memory**: `Consolidation#erase_by_type` and `erase_by_agent` delegate to this extension's erasure logic
-- **lex-extinction**: level 4 (cryptographic erasure) triggers `full_erasure` on all memory traces
-- **lex-tick**: outbound text passes through `enforce_boundary` before delivery; inbound signals checked for probes
+- The in-process `Legion::Extensions::Privatecore::Helpers::PrivateText.eligible?` predicate works before host discovery. It never submits text to NER.
+- Callers own persistent removal and key destruction. The runner exposes audit and boundary operations and has no `erase_all` entry point.
 - **NER/Presidio**: when `ner.enabled` is true, `NerClient` calls an external Presidio (or compatible) service for entity recognition, merging results with regex detections
 
 ## Development Notes
@@ -142,4 +122,4 @@ Unknown directions: nil return (caller must handle).
 - `Redactor.redact` sorts detections by position descending to avoid offset shift during string replacement
 - Erasure methods receive a live array reference and mutate it — callers must pass the actual store's array
 - `@erasure_engine` on the runner is lazily initialized; each runner instance has its own audit log
-- `prune_audit_log` uses `shift` in a loop to remove oldest entries first; the `AuditPrune` actor calls this hourly to prevent unbounded growth
+- `prune_audit_log` removes the oldest entries in one pass. The actor runs hourly by default.

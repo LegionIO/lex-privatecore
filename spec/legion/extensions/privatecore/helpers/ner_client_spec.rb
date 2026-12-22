@@ -6,7 +6,70 @@ require 'faraday'
 RSpec.describe Legion::Extensions::Privatecore::Helpers::NerClient do
   let(:service_url) { 'http://presidio:5002/analyze' }
 
+  describe '.build_connection' do
+    it 'uses the current timeout for opening and reading unless explicitly overridden' do
+      Legion::Settings.with_overlay(extensions: { privatecore: { ner: { timeout: 7 } } }) do
+        expect(described_class.build_connection(service_url: service_url).options).to have_attributes(timeout: 7, open_timeout: 7)
+        expect(described_class.build_connection(service_url: service_url, timeout: 2).options).to have_attributes(timeout: 2, open_timeout: 2)
+      end
+      expect(described_class.build_connection(service_url: service_url).options).to have_attributes(timeout: 5, open_timeout: 5)
+    end
+  end
+
   describe '.analyze' do
+    it 'uses the configured analysis language and restores English outside the request' do
+      languages = []
+      stubs = Faraday::Adapter::Test::Stubs.new do |stub|
+        stub.post('/analyze') do |env|
+          languages << Legion::JSON.load(env.body)[:language]
+          [200, {}, '[]']
+        end
+      end
+      connection = Faraday.new(url: service_url) { |f| f.adapter :test, stubs }
+      Legion::Settings.with_overlay(extensions: { privatecore: { ner: { language: 'pt-BR' } } }) do
+        described_class.analyze(text: 'sample', connection: connection)
+      end
+      described_class.analyze(text: 'sample', connection: connection)
+      expect(languages).to eq(%w[pt-BR en])
+    end
+
+    it 'rejects malformed language settings before sending text to NER' do
+      connection = instance_double(Faraday::Connection)
+      expect(connection).not_to receive(:post)
+      [nil, false, 0, [], {}, '', ' ', 'bad language'].each do |language|
+        Legion::Settings.with_overlay(extensions: { privatecore: { ner: { language: language } } }) do
+          expect { described_class.analyze(text: 'sample', connection: connection) }.to raise_error(ArgumentError, /ner.language/)
+        end
+      end
+    end
+
+    it 'applies the configured fallback to HTTP errors without exposing the response body' do
+      stubs = Faraday::Adapter::Test::Stubs.new do |stub|
+        stub.post('/analyze') { [503, {}, 'private response body'] }
+      end
+      connection = Faraday.new(url: service_url) { |f| f.adapter :test, stubs }
+      expect(described_class.analyze(text: 'sample', connection: connection)).to eq(fallback: true, detections: [])
+      Legion::Settings.with_overlay(extensions: { privatecore: { ner: { fallback: 'strict' } } }) do
+        expect { described_class.analyze(text: 'sample', connection: connection) }
+          .to raise_error(Legion::Extensions::Privatecore::Helpers::NerClient::NerServiceUnavailable, 'NER service unavailable')
+      end
+    end
+
+    it 'applies standalone timeout and strict fallback settings before host discovery' do
+      stubs = Faraday::Adapter::Test::Stubs.new do |stub|
+        stub.post('/analyze') do |env|
+          expect(env.request.timeout).to eq(7)
+          expect(Legion::JSON.load(env.body)).to eq(text: 'sample', language: 'en')
+          raise Faraday::TimeoutError, 'private response body'
+        end
+      end
+      connection = Faraday.new(url: service_url) { |f| f.adapter :test, stubs }
+      Legion::Settings.with_overlay(extensions: { privatecore: { ner: { timeout: 7, fallback: 'strict' } } }) do
+        expect { described_class.analyze(text: 'sample', connection: connection) }
+          .to raise_error(Legion::Extensions::Privatecore::Helpers::NerClient::NerServiceUnavailable, 'NER service unavailable')
+      end
+    end
+
     it 'parses a successful Presidio response into detections' do
       stubs = Faraday::Adapter::Test::Stubs.new do |stub|
         stub.post('/analyze') do
