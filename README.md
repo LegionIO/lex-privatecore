@@ -101,6 +101,8 @@ Pattern checks can miss unfamiliar secrets or reject an ordinary number. Authent
 
 `extensions.privatecore.embedding_guard.threshold` defaults to 0.85. An explicit `threshold:` argument takes precedence. The effective threshold must be a finite real number from 0 to 1, inclusive. An invalid threshold returns `safe: false` and `error: :invalid_threshold` before a provider request. The guard reads the `:vector` from a `Legion::LLM` result and also accepts a numeric array. It keeps only screened pattern vectors in process and uses digests for its lookup keys.
 
+Look for `action=gaia_llm_call source=lex-privatecore operation=embedding_guard api=embed` at the `ANY` log level. Each line marks a call to the embedding helper. `stage=input` identifies the message and `stage=pattern` identifies a reference phrase. `input_bytes` reports its size in bytes. Rejected text and phrases served by the guard’s own cache produce no call marker.
+
 ### Outbound Boundary Enforcement
 
 `patterns.enabled` selects built-in detectors. Use `patterns.validation` to request checksum validation for individual supported detectors. Redaction modes are `redact`, `placeholder`, `mask` and `synthetic`. Reversible mappings contain original text. Keep `redaction.cache_mappings` disabled unless the deployment permits caching them. The TTL is in seconds.
