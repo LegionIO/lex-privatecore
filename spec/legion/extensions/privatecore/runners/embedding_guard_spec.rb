@@ -20,7 +20,19 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
   end
 
   describe '#check_embedding_similarity' do
+    it 'marks only attempted embeddings, distinguishing input from uncached patterns' do
+      allow(Legion::LLM).to receive(:embed).and_return(safe_vec)
+      prefix = 'action=gaia_llm_call source=lex-privatecore operation=embedding_guard api=embed'
+      expect(client.log).to receive(:unknown).with("#{prefix} stage=input input_bytes=8").ordered
+      expect(client.log).to receive(:unknown).with("#{prefix} stage=pattern input_bytes=6").ordered
+      expect(client.log).to receive(:unknown).with("#{prefix} stage=input input_bytes=8").ordered
+
+      2.times { client.check_embedding_similarity(input: 'question', patterns: ['phrase']) }
+      expect(Legion::LLM).to have_received(:embed).exactly(3).times
+    end
+
     it 'does not submit sensitive input or custom patterns for embedding' do
+      expect(client.log).not_to receive(:unknown)
       expect(client).not_to receive(:require).with('legion/llm/helper')
       expect(Legion::LLM).not_to receive(:embed)
       expect(client.check_embedding_similarity(input: 'api_key=sample')).to include(safe: false, error: :private_text)

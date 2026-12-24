@@ -57,7 +57,7 @@ module Legion
             @pattern_embedding_cache ||= {}
             checked.to_h do |pattern|
               key = Digest::SHA256.hexdigest(pattern)
-              [pattern, @pattern_embedding_cache[key] ||= embed(text: pattern)]
+              [pattern, @pattern_embedding_cache[key] ||= embed(text: pattern, stage: :pattern)]
             end
           end
 
@@ -98,7 +98,7 @@ module Legion
             defined?(Legion::LLM) && Legion::LLM.respond_to?(:embed)
           end
 
-          def embed(text:)
+          def embed(text:, stage: :input, **)
             # The provider can be loaded after Privatecore. Keep its optional
             # helper off the runner's public method list.
             return unless embedding_available?
@@ -109,6 +109,7 @@ module Legion
             end
             # Legion::LLM returns a vector with provider metadata. Older clients
             # can return the numeric array directly. Cache only the vector.
+            log.unknown "action=gaia_llm_call source=lex-privatecore operation=embedding_guard api=embed stage=#{stage} input_bytes=#{text.bytesize}"
             result = @embedding_provider.llm_embed(text)
             vector = result.is_a?(Hash) ? result[:vector] : result
             vector if vector.is_a?(Array)
