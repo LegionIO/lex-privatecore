@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.4] - 2026-12-27
+
+### Maintenance
+- Prepare the release after reconciling the embedding call markers with the current privacy screening, standalone settings, audit and NER fixes.
+- Update the developer reference to the release version.
+
 ## [0.2.3] - 2026-12-24
 
 ### Added
