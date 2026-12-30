@@ -101,6 +101,10 @@ Pattern checks can miss unfamiliar secrets or reject an ordinary number. Authent
 
 `extensions.privatecore.embedding_guard.threshold` defaults to 0.85. An explicit `threshold:` argument takes precedence. The effective threshold must be a finite real number from 0 to 1, inclusive. An invalid threshold returns `safe: false` and `error: :invalid_threshold` before a provider request. The guard reads the `:vector` from a `Legion::LLM` result and also accepts a numeric array. It keeps only screened pattern vectors in process and uses digests for its lookup keys.
 
+A completed comparison requires nonempty, finite real vectors with matching dimensions and positive magnitude. At the comparison boundary, an unusable input array or a missing or unusable required pattern vector returns exactly `{ safe: false, skipped: true, error: :embed_failed, matched_pattern: nil, details: [] }`, without a numeric similarity or partial details. Invalid pattern vectors leave only their affected cache keys eligible for embedding on the next ordinary request. The failing request does not retry them. A measured zero from valid orthogonal vectors remains a completed result and matches at threshold `0`.
+
+Treat a result as completed only when both `skipped` and `error` are absent. Historical provider-unavailable and input-embedding-error results retain their existing shapes, including their `safe: true` value; that value alone does not establish a completed comparison.
+
 Look for `action=gaia_llm_call source=lex-privatecore operation=embedding_guard api=embed` at the `ANY` log level. Each line marks a call to the embedding helper. `stage=input` identifies the message and `stage=pattern` identifies a reference phrase. `input_bytes` reports its size in bytes. Rejected text and phrases served by the guard’s own cache produce no call marker.
 
 ### Outbound Boundary Enforcement
