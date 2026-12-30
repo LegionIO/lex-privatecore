@@ -95,7 +95,7 @@ module Legion
           end
 
           # This private predicate is not a callable runner operation.
-          # rubocop:disable Legion/Extension/RunnerReturnHash
+          # rubocop:disable-next Legion/Extension/RunnerReturnHash
           def usable_vector?(vector:, dimensions: nil)
             return false unless vector.is_a?(Array) && !vector.empty?
             return false if dimensions && vector.length != dimensions
@@ -104,7 +104,6 @@ module Legion
             magnitude = vector.sum { |component| component * component }
             magnitude.finite? && magnitude.positive?
           end
-          # rubocop:enable Legion/Extension/RunnerReturnHash
 
           # Keep the checked strings stable while a provider call is in flight.
           def pattern_snapshot(patterns:)

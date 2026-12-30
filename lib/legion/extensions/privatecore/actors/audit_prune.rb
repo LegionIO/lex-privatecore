@@ -7,8 +7,7 @@ module Legion
   module Extensions
     module Privatecore
       module Actor
-        # The interval is supplied by the live settings-backed #time method below.
-        class AuditPrune < Legion::Extensions::Actors::Every # rubocop:disable Legion/Extension/EveryActorRequiresTime
+        class AuditPrune < Legion::Extensions::Actors::Every
           def runner_class
             Legion::Extensions::Privatecore::Runners::Privatecore
           end
