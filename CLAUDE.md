@@ -5,7 +5,7 @@ PrivateCore screens model input locally, strips PII from outbound text with 18 b
 ## Gem Info
 
 - **Gem name**: `lex-privatecore`
-- **Version**: `0.2.2`
+- **Version**: `0.2.4`
 - **Module**: `Legion::Extensions::Privatecore`
 - **Ruby**: `>= 3.4`
 - **License**: MIT
