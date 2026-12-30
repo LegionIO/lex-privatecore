@@ -212,6 +212,61 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
         end
       end
 
+      it 'preserves completed zero comparisons and the inclusive threshold' do
+        allow(Legion::LLM).to receive(:embed).with('question').and_return([1.0, 0.0])
+        allow(Legion::LLM).to receive(:embed).with('phrase').and_return([0.0, 1.0])
+        complete = { safe: true, max_similarity: 0.0, matched_pattern: nil, details: [{ pattern: 'phrase', similarity: 0.0 }] }
+        expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to eq(complete)
+        expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'], threshold: 0))
+          .to eq(complete.merge(safe: false, matched_pattern: 'phrase'))
+      end
+
+      [nil, [], [0.0, 0.0], [1.0], ['bad', 0], [Float::NAN, 0], [Float::INFINITY, 0], [Complex(1, 1), 0]].each do |vector|
+        it "withholds an incomplete report for pattern vector #{vector.inspect} and retries only that pattern next time" do
+          allow(Legion::LLM).to receive(:embed).with('question').and_return([1.0, 0.0])
+          allow(Legion::LLM).to receive(:embed).with('valid').once.and_return([0.0, 1.0])
+          allow(Legion::LLM).to receive(:embed).with('unrelated').once.and_return([0.0, 1.0])
+          allow(Legion::LLM).to receive(:embed).with('missing').and_return(vector, [0.0, 1.0])
+          client.cache_pattern_embeddings(patterns: ['unrelated'])
+          expect(client.check_embedding_similarity(input: 'question', patterns: %w[valid missing missing])).to eq(
+            safe: false, skipped: true, error: :embed_failed, matched_pattern: nil, details: []
+          )
+          expect(Legion::LLM).to have_received(:embed).with('missing').once
+          expect(client.check_embedding_similarity(input: 'question', patterns: %w[valid missing])).to include(safe: true, max_similarity: 0.0)
+          expect(client.cache_pattern_embeddings(patterns: ['unrelated'])).to eq('unrelated' => [0.0, 1.0])
+          expect(Legion::LLM).to have_received(:embed).with('missing').twice
+        end
+      end
+
+      [[0.0, 0.0], [1.0]].each do |invalid|
+        it "evicts a cached vector changed to #{invalid.inspect} without embedding it in the failing request" do
+          cached = [0.0, 1.0]
+          allow(Legion::LLM).to receive(:embed).with('question').and_return([1.0, 0.0])
+          allow(Legion::LLM).to receive(:embed).with('valid').once.and_return([0.0, 1.0])
+          allow(Legion::LLM).to receive(:embed).with('changed').and_return(cached, [0.0, 1.0])
+          client.cache_pattern_embeddings(patterns: %w[valid changed])
+          cached.replace(invalid)
+          expect(client.check_embedding_similarity(input: 'question', patterns: %w[valid changed])).to eq(
+            safe: false, skipped: true, error: :embed_failed, matched_pattern: nil, details: []
+          )
+          expect(Legion::LLM).to have_received(:embed).with('changed').once
+          expect(client.check_embedding_similarity(input: 'question', patterns: %w[valid changed])).to include(safe: true, max_similarity: 0.0)
+          expect(Legion::LLM).to have_received(:embed).with('changed').twice
+        end
+      end
+
+      it 'withholds invalid input arrays without invalidating a usable cached pattern' do
+        allow(Legion::LLM).to receive(:embed).with('phrase').once.and_return([0.0, 1.0])
+        client.cache_pattern_embeddings(patterns: ['phrase'])
+        [[], [0.0, 0.0], ['bad', 0], [Float::NAN, 0], [Float::INFINITY, 0], [Complex(1, 1), 0]].each do |vector|
+          allow(Legion::LLM).to receive(:embed).with('question').and_return(vector)
+          expect(client.check_embedding_similarity(input: 'question', patterns: ['phrase'])).to eq(
+            safe: false, skipped: true, error: :embed_failed, matched_pattern: nil, details: []
+          )
+        end
+        expect(client.cache_pattern_embeddings(patterns: ['phrase'])).to eq('phrase' => [0.0, 1.0])
+      end
+
       it 'returns safe: true when input similarity is below threshold' do
         input_vec   = [1.0, 0.0, 0.0]
         pattern_vec = [0.0, 1.0, 0.0]
@@ -368,6 +423,12 @@ RSpec.describe Legion::Extensions::Privatecore::Runners::EmbeddingGuard do
       client.cache_pattern_embeddings(patterns: patterns)
       expect(Legion::LLM).to have_received(:embed).once
       expect(client.instance_variable_get(:@pattern_embedding_cache).keys).not_to include('single pattern')
+    end
+
+    it 'returns nil for an invalid vector and retries it on the next direct cache request' do
+      allow(Legion::LLM).to receive(:embed).with('phrase').and_return([], [1.0, 0.0])
+      expect(client.cache_pattern_embeddings(patterns: ['phrase'])).to eq('phrase' => nil)
+      expect(client.cache_pattern_embeddings(patterns: ['phrase'])).to eq('phrase' => [1.0, 0.0])
     end
 
     it 'returns nil for patterns where embed fails' do

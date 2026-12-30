@@ -48,23 +48,40 @@ module Legion
             similarity_report(input_vec: input_vec, patterns: effective_patterns, threshold: threshold)
           end
 
-          def cache_pattern_embeddings(patterns:, **)
+          def cache_pattern_embeddings(patterns:, **opts)
             checked = pattern_snapshot(patterns: patterns)
             raise ArgumentError, 'private_text' unless checked
 
             # Keep derived vectors on this client only. A configured cache
             # driver may send its keys or values outside the process.
             @pattern_embedding_cache ||= {}
-            checked.to_h do |pattern|
+            checked.uniq.to_h do |pattern|
               key = Digest::SHA256.hexdigest(pattern)
-              [pattern, @pattern_embedding_cache[key] ||= embed(text: pattern, stage: :pattern)]
+              vector = if @pattern_embedding_cache.key?(key)
+                         @pattern_embedding_cache[key]
+                       else
+                         embed(text: pattern, stage: :pattern)
+                       end
+              if usable_vector?(vector: vector, dimensions: opts[:dimensions])
+                @pattern_embedding_cache[key] = vector
+              else
+                @pattern_embedding_cache.delete(key)
+                vector = nil
+              end
+              [pattern, vector]
             end
           end
 
           private
 
           def similarity_report(input_vec:, patterns:, threshold:, **)
-            pattern_vecs = cache_pattern_embeddings(patterns: patterns)
+            return { safe: false, skipped: true, error: :embed_failed, matched_pattern: nil, details: [] } unless usable_vector?(vector: input_vec)
+
+            pattern_vecs = cache_pattern_embeddings(patterns: patterns, dimensions: input_vec.length)
+            unless patterns.all? { |pattern| usable_vector?(vector: pattern_vecs[pattern], dimensions: input_vec.length) }
+              return { safe: false, skipped: true, error: :embed_failed, matched_pattern: nil, details: [] }
+            end
+
             details      = compute_similarities(input_vec, patterns, pattern_vecs)
             max_entry    = details.max_by { |d| d[:similarity] }
             max_sim      = max_entry[:similarity]
@@ -75,6 +92,17 @@ module Legion
             log.warn '[privatecore] adversarial input detected via embedding' unless safe
 
             { safe: safe, max_similarity: max_sim, matched_pattern: matched, details: details }
+          end
+
+          # This private predicate is not a callable runner operation.
+          # rubocop:disable-next Legion/Extension/RunnerReturnHash
+          def usable_vector?(vector:, dimensions: nil)
+            return false unless vector.is_a?(Array) && !vector.empty?
+            return false if dimensions && vector.length != dimensions
+            return false unless vector.all? { |component| component.is_a?(Numeric) && component.real? && component.finite? }
+
+            magnitude = vector.sum { |component| component * component }
+            magnitude.finite? && magnitude.positive?
           end
 
           # Keep the checked strings stable while a provider call is in flight.
@@ -127,7 +155,7 @@ module Legion
           def compute_similarities(input_vec, patterns, pattern_vecs)
             patterns.map do |pattern|
               pvec = pattern_vecs[pattern]
-              sim  = pvec ? Legion::Extensions::Privatecore::Helpers::Similarity.cosine_similarity(vec_a: input_vec, vec_b: pvec) : 0.0
+              sim  = Legion::Extensions::Privatecore::Helpers::Similarity.cosine_similarity(vec_a: input_vec, vec_b: pvec)
               { pattern: pattern, similarity: sim }
             end
           end

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.5] - 2026-12-30
+
+### Fixed
+- Keep embedding comparisons unavailable when any required vector is missing, invalid or dimension-incompatible. Preserve completed zero similarities and existing refusal results.
+- Evict only affected invalid pattern vectors and retry them on the next ordinary request, retaining valid cached patterns.
+
 ## [0.2.4] - 2026-12-27
 
 ### Maintenance
